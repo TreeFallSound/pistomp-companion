@@ -407,9 +407,8 @@ def main() -> int:
     proc = subprocess.Popen(
         ["journalctl", "-u", "jack", "-f", "-o", "cat", "-n", "0"],
         stdout=subprocess.PIPE,
-        text=True,
-        bufsize=1,
     )
+    partial = b""
 
     # A restart total that survived a watcher crash would read as a fault
     # that is over. Start from zero and say so.
@@ -486,8 +485,10 @@ def main() -> int:
                 dirty = True
 
             if ready:
-                line = proc.stdout.readline()
-                if not line:
+                # Not readline(): it buffers the rest of a burst, where select()
+                # cannot see it.
+                chunk = os.read(proc.stdout.fileno(), 65536)
+                if not chunk:
                     # journalctl exited. Returning 0 here let the unit stop
                     # without tripping Restart=on-failure: telemetry died, the
                     # slave kept running, and pi-status went on reporting the
@@ -495,19 +496,22 @@ def main() -> int:
                     # loudly instead, so systemd re-establishes the watch.
                     log("WARNING journalctl exited; xrun telemetry has stopped")
                     return 1
-                if xrun := PATTERN.search(line):
-                    buckets[cur_min % N_BUCKETS] += int(xrun[1] or 1)
-                    dirty = True
-                elif LINK_PATTERN.search(line):
-                    # Restarts arrive at most every few seconds, so this write
-                    # needs no rate limit of its own.
-                    restarts += 1
-                    write_link(link_path, int(now), restarts)
-                    # netadapter restarts its network layer in process. The
-                    # JACK client, its ports, the route and the xrun rate all
-                    # still read healthy while no audio crosses the wire, so
-                    # this line is the only pi-side evidence of the gap.
-                    log(f"netadapter link restarted (restart #{restarts})")
+                *lines, partial = (partial + chunk).split(b"\n")
+                for line in lines:
+                    text = line.decode(errors="replace")
+                    if xrun := PATTERN.search(text):
+                        buckets[cur_min % N_BUCKETS] += int(xrun[1] or 1)
+                        dirty = True
+                    elif LINK_PATTERN.search(text):
+                        # Restarts arrive at most every few seconds, so this write
+                        # needs no rate limit of its own.
+                        restarts += 1
+                        write_link(link_path, int(now), restarts)
+                        # netadapter restarts its network layer in process. The
+                        # JACK client, its ports, the route and the xrun rate all
+                        # still read healthy while no audio crosses the wire, so
+                        # this line is the only pi-side evidence of the gap.
+                        log(f"netadapter link restarted (restart #{restarts})")
 
             # Flush at most once per second. Bounds filesystem work no matter
             # how fast xruns arrive — the bug this script's previous version
