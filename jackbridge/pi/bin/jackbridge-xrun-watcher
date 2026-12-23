@@ -88,7 +88,12 @@ def netadapter_present() -> bool:
 
 N_BUCKETS = 15  # 15 one-minute buckets = 15-minute window
 
-PATTERN = re.compile(r"JackRingBuffer::(Read|Write)\b.*\b(producer|consumer) too slow")
+# The jack2 fork writes at most one line per second in each direction, and puts
+# the number of failures at the end. Stock jack2 writes one line per failure.
+PATTERN = re.compile(
+    r"JackRingBuffer::(?:Read|Write)\b.*\b(?:producer|consumer) too slow"
+    r"(?:.*failures since last report = (\d+))?"
+)
 
 # One line per restart cycle. The "connection lost" lines that precede it are
 # not counted -- a cycle emits several of them and one restart.
@@ -490,8 +495,8 @@ def main() -> int:
                     # loudly instead, so systemd re-establishes the watch.
                     log("WARNING journalctl exited; xrun telemetry has stopped")
                     return 1
-                if PATTERN.search(line):
-                    buckets[cur_min % N_BUCKETS] += 1
+                if xrun := PATTERN.search(line):
+                    buckets[cur_min % N_BUCKETS] += int(xrun[1] or 1)
                     dirty = True
                 elif LINK_PATTERN.search(line):
                     # Restarts arrive at most every few seconds, so this write
