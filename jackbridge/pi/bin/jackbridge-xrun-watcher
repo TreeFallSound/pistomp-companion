@@ -485,8 +485,6 @@ def main() -> int:
                 dirty = True
 
             if ready:
-                # Not readline(): it buffers the rest of a burst, where select()
-                # cannot see it.
                 chunk = os.read(proc.stdout.fileno(), 65536)
                 if not chunk:
                     # journalctl exited. Returning 0 here let the unit stop
