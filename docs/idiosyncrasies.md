@@ -242,6 +242,30 @@ once per announce; it is retrying, not stuck. Nothing in the stack is idle
 there. A static address alias on the wired interface would remove it, at the
 cost of hardcoding one machine's cable.
 
+## Auto-wire on the Mac
+
+### Auto-wire rewires only on port registration; reset is SIGHUP
+`JackBridged` wires its six ports from a fixed table (`kDefaultWiring` in
+`jackbridge/daemon/JackBridge.cpp`), not channel-for-channel: `from_slave_3/4`
+(wet) → `input_1/2`, `from_slave_1/2` (dry) → `input_3/4`, `output_1/2` →
+`to_slave_1/2`. It re-runs that pass only when a slave port registers or leaves
+(`g_wire_dirty`). A connection change sets `g_health_dirty` and recounts only:
+rewiring on it reverted every manual `jack_disconnect` at once.
+
+So a manual connection change persists until the next slave registration. The
+daemon publishes it as `wiringDeviation` (protocol 14): a per-port bit, set when
+the port has a non-default connection or its present default peer is not
+connected. An absent peer alone is not a deviation. `SIGHUP` to the daemon
+(`launchctl kill SIGHUP gui/<uid>/com.treefallsound.companion.daemon`, which is
+what **Reset Audio Connections** and `jackbridge-ctl rewire` send) drops every
+non-default connection on the six ports and re-runs auto-wire. It bounces
+nothing, so `DeviceIsAlive` stays 1.
+
+`slavePortsPresent` (same protocol) counts the six default peer ports that
+exist at all. `PiSlaveHealer` calls `pi-start` only at 0. JACK sends its last
+port notification before it removes the ports, so the daemon also recounts when
+a JACK client leaves.
+
 ## netJACK2 slave reconnection — stale master entries
 
 When the netJACK2 slave restarts, the Mac netmanager may retain a stale

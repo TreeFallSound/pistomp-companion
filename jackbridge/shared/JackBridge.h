@@ -42,7 +42,7 @@
 // IPC contract version. Bump on every shm layout change (sizes, offsets, field
 // types, sync semantics). Phase 2.3 wires the handshake — daemon and HAL both
 // refuse to attach on mismatch.
-#define JACKBRIDGE_PROTOCOL_VERSION 13
+#define JACKBRIDGE_PROTOCOL_VERSION 14
 
 // shm sync fields are std::atomic<uint64_t> placed by reinterpret_cast over the
 // mapped region. Both targets must agree that the type is lock-free and the
@@ -76,6 +76,7 @@ static_assert(std::atomic<uint64_t>::is_always_lock_free,
 //                       DUP_READ_CYCLES, SKIP_READ_FRAMES, DUP_WRITE_CYCLES,
 //                       SKIP_WRITE_FRAMES, RECV_RESYNCS, SEND_RESYNCS,
 //                       DAEMON_SEND_CURSOR, DAEMON_RECV_CURSOR,
+//                       WIRING_DEVIATION, SLAVE_PORTS_PRESENT,
 //                       DRIVER_FAULT bit 1
 //   App owns          : RESYNC_REQUEST (write-only; the driver and the daemon
 //                       both read it and re-anchor their own side)
@@ -139,6 +140,8 @@ static_assert(std::atomic<uint64_t>::is_always_lock_free,
 // 0x02b8      :    daemon recv cursor, absolute frames (daemon)
 // 0x02c0      :    HAL capture blocks read past the send cursor (driver)
 // 0x02c8      :    HAL capture frames read past the send cursor (driver)
+// 0x02d0      :    wiring deviation bitmask, bits 0-3 input_1..4, 4-5 output_1..2 (daemon)
+// 0x02d8      :    default peer ports present in the JACK graph (daemon, 0..6)
 // 0x10000     : Upstream buffer #0 (Driver -> Application)
 // 0x18000     : Downstream buffer #0 (Application -> Driver)
 // 0x20000     : Upstream buffer #0 (Driver -> Application)
@@ -290,6 +293,23 @@ static_assert(std::atomic<uint64_t>::is_always_lock_free,
 // past the published send cursor was not fully written when it was read.
 #define JB_OFF_HAL_INPUT_STARVE_BLOCKS (0x2c0)
 #define JB_OFF_HAL_INPUT_STARVE_FRAMES (0x2c8)
+
+// Protocol 14. The daemon's wiring against its default map (see auto_wire).
+//   WIRING_DEVIATION     bitmask; bits 0-3 = JackBridge input_1..input_4,
+//                        bits 4-5 = output_1..output_2. A bit is set iff that
+//                        port has a connection other than its default peer,
+//                        or its default peer exists and is not connected to
+//                        it. An absent peer with no other connection is not
+//                        a deviation: the pi being gone is not a user change.
+//   SLAVE_PORTS_PRESENT  how many of the six default peer ports currently
+//                        exist in the JACK graph (0..6). 6 means the slave is
+//                        up; restarting it cannot fix a wiring deviation.
+// Both are recomputed on the daemon main thread on every recount and zeroed
+// at daemon attach.
+#define JB_OFF_WIRING_DEVIATION        (0x2d0)
+#define JB_OFF_SLAVE_PORTS_PRESENT     (0x2d8)
+#define JB_WIRING_INPUT_BIT(i)         (1ull << (i))
+#define JB_WIRING_OUTPUT_BIT(i)        (1ull << (4 + (i)))
 #define JB_DEVICE_NAME_FALLBACK    "pi-Stomp"
 
 /******************************************************************************
@@ -505,6 +525,13 @@ static_assert(JB_OFF_SEND_RESYNCS        >= JB_OFF_RECV_RESYNCS + 8 &&
               "protocol 13 fields must not overlap and must stay 8-byte aligned");
 static_assert(JB_OFF_HAL_INPUT_STARVE_FRAMES + 8 <= STRBUF_U0,
               "resync counter runs into the first ring buffer");
+static_assert(JB_OFF_WIRING_DEVIATION    >= JB_OFF_HAL_INPUT_STARVE_FRAMES + 8 &&
+              JB_OFF_SLAVE_PORTS_PRESENT >= JB_OFF_WIRING_DEVIATION + 8 &&
+              (JB_OFF_WIRING_DEVIATION % 8) == 0 &&
+              (JB_OFF_SLAVE_PORTS_PRESENT % 8) == 0,
+              "protocol 14 fields must not overlap and must stay 8-byte aligned");
+static_assert(JB_OFF_SLAVE_PORTS_PRESENT + 8 <= STRBUF_U0,
+              "wiring fields run into the first ring buffer");
 static_assert(JB_OFF_SKIP_READ_FRAMES  >= JB_OFF_DUP_READ_CYCLES + 8 &&
               JB_OFF_DUP_WRITE_CYCLES  >= JB_OFF_SKIP_READ_FRAMES + 8 &&
               JB_OFF_SKIP_WRITE_FRAMES >= JB_OFF_DUP_WRITE_CYCLES + 8,
@@ -568,6 +595,8 @@ protected:
     std::atomic<uint64_t> *shmDaemonRecvCursor;    // daemon writes (absolute frames)
     std::atomic<uint64_t> *shmHalInputStarveBlocks;// driver writes
     std::atomic<uint64_t> *shmHalInputStarveFrames;// driver writes
+    std::atomic<uint64_t> *shmWiringDeviation;     // daemon writes (protocol 14)
+    std::atomic<uint64_t> *shmSlavePortsPresent;   // daemon writes (protocol 14)
     std::atomic<uint64_t> *shmDriverFault;         // driver bit 0, daemon bit 1
     std::atomic<uint64_t> *shmResyncRequest;       // app writes, driver echoes
     std::atomic<uint64_t> *shmJitterFrames;        // daemon writes (protocol 9)
@@ -683,6 +712,8 @@ protected:
         shmDaemonRecvCursor    = reinterpret_cast<std::atomic<uint64_t>*>(shm_base+JB_OFF_DAEMON_RECV_CURSOR);
         shmHalInputStarveBlocks= reinterpret_cast<std::atomic<uint64_t>*>(shm_base+JB_OFF_HAL_INPUT_STARVE_BLOCKS);
         shmHalInputStarveFrames= reinterpret_cast<std::atomic<uint64_t>*>(shm_base+JB_OFF_HAL_INPUT_STARVE_FRAMES);
+        shmWiringDeviation     = reinterpret_cast<std::atomic<uint64_t>*>(shm_base+JB_OFF_WIRING_DEVIATION);
+        shmSlavePortsPresent   = reinterpret_cast<std::atomic<uint64_t>*>(shm_base+JB_OFF_SLAVE_PORTS_PRESENT);
 
         for(int i=0; i<MAX_STREAMS; i++) {
             buf_up[i]   = (sample_t*)(shm_base + STRBUF_UP(i));

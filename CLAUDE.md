@@ -604,6 +604,7 @@ Read these when you touch the matching area, not before:
 | The pi side | `docs/pi-stomp.md` |
 | The jack2 fork | `docs/vendor-jack2.md` |
 | Shipping a release | `docs/releases.md` |
+| Release notes (add to `[Unreleased]` with each change) | `CHANGELOG.md` |
 | Walkthrough of the source tree | `docs/codebase-tour.md` |
 | Mac-authoritative tuning (plan) | `docs/plan-tuning.md` |
 | Free-running read cursor (plan) | `docs/plan-free-running-cursor.md` |

@@ -5,15 +5,15 @@ carry the same delay.
 
 | Mac input | Pi source | Extra delay |
 |-----------|-----------|-------------|
-| In1 / In2 | `system:capture_1/2` — the IQaudIO ADC, dry | none |
-| In3 / In4 | `mod-monitor:out_1/2` — the mod-host plugin graph, wet | the graph's own delay |
+| 1–2 ModOut1 / ModOut2 | `mod-monitor:out_1/2` — the mod-host plugin graph, wet | the graph's own delay |
+| 3–4 In1 / In2 | `system:capture_1/2` — the IQaudIO ADC, dry | none |
 
 `docs/LATENCY-MODEL.md` models the transport path only. It has no term for
 mod-host. `jb_one_way_latency_frames()`
 (`jackbridge/shared/JackBridge.h:314`) has no term for mod-host either. The
 HAL advertises one number for the whole input scope
 (`jackbridge/driver/JackBridge/Plug-In/SA_Device.cpp:1976`). That number is
-correct for In1/In2 and too small for In3/In4.
+correct for In1/2 (inputs 3–4) and too small for ModOut1/2 (inputs 1–2).
 
 This file answers three questions. Can we read the graph delay? Can CoreAudio
 advertise it per stream? Is it worth building?
@@ -164,8 +164,8 @@ its own number.
 ### What this driver does today
 
 The driver declares two stereo input streams and one stereo output stream
-(`jackbridge/shared/JackBridge.h:360-362`). Stream 0 is In1/In2. Stream 1 is
-In3/In4. `SA_Device.cpp:1306` derives each stream's starting channel from its
+(`jackbridge/shared/JackBridge.h:360-362`). Stream 0 is ModOut1/ModOut2 (inputs
+1–2). Stream 1 is In1/In2 (inputs 3–4). `SA_Device.cpp:1306` derives each stream's starting channel from its
 index, so the split is real and already visible to a host.
 
 `kAudioStreamPropertyLatency` is implemented, and it always returns zero:
@@ -347,7 +347,8 @@ Three reasons, in order of weight.
 
 Do this instead, if the delay becomes a real complaint:
 
-- **State it.** In1/In2 carry the advertised latency. In3/In4 carry that plus
+- **State it.** In1/2 (inputs 3–4) carry the advertised latency. ModOut1/2
+  (inputs 1–2) carry that plus
   the pedalboard's own delay, which JackBridge does not measure. That belongs
   in `docs/LATENCY-MODEL.md` as a named gap, so the next reader does not treat
   the advertised figure as covering all four inputs.

@@ -89,11 +89,9 @@ done < <(JACK_PROMISCUOUS_SERVER=jack JACK_NO_START_SERVER=1 jack_lsp -l 2>/dev/
          awk '/^netadapter(-[0-9]+)?:/ { sub(/:.*/, ""); print }' | sort -u)
 [ "$stale" -eq 0 ] && log "no stale netadapter clients" || true
 
-# (The old "sleep 3" here — waiting for the Mac's netmanager to reap the
-# stale master before re-announcing — was removed with the fork's fix 3
-# (name-based dedupe in InitMaster). A fresh SLAVE_AVAILABLE now reaps the
-# still-present same-name master instead of minting pistomp-01, so we can
-# re-load immediately. See NETJACK-REAPING.md in the jack2 fork.)
+# No wait is necessary before the re-load. The Mac ignores announces while the
+# old master lives, and removes it when its socket fails or times out (2 s).
+# netadapter announces every second until then.
 
 # netadapter port labels are slave-local (see pi-stomp.md:77):
 #   playback_* = TO master  (audio we send to the Mac)  → -P
@@ -195,11 +193,13 @@ connect() {
     return 0
 }
 
-# 1/2: raw hardware capture → first stereo pair on the Mac (In1/In2).
+# 1/2: raw hardware capture (dry). The Mac daemon wires these to its inputs
+# 3/4 (In1/In2); see kDefaultWiring in jackbridge/daemon/JackBridge.cpp.
 connect system:capture_1 netadapter:playback_1
 connect system:capture_2 netadapter:playback_2
 
-# 3/4: post-mod-host wet feed → second stereo pair (ModOut1/ModOut2). Port
+# 3/4: post-mod-host wet feed. The Mac daemon wires these to its inputs 1/2
+# (ModOut1/ModOut2), so a DAW's default stereo input records the wet signal. Port
 # naming varies across mod-host configurations; first-match wins. The grep
 # checks `jack_lsp -p` output ("port\n\tproperties: output,") so we only
 # accept source ports — guards against accidentally picking an input port

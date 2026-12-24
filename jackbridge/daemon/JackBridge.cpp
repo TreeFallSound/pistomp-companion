@@ -145,7 +145,12 @@ static std::string device_display_name() {
 // "Cannot callback the server in notification thread"), so we defer the wiring
 // pass to the main thread via SIGUSR1.
 static pthread_t g_main_thread;
+// Two flags, two triggers. A slave port registering or leaving sets
+// g_wire_dirty: the main thread re-runs auto_wire. A connection change sets
+// only g_health_dirty: the main thread recounts, and never rewires. Rewiring
+// on a connection change reverted every manual `jack_connect -d` at once.
 static std::atomic<bool> g_wire_dirty{false};
+static std::atomic<bool> g_health_dirty{false};
 
 // Frames the daemon stays ahead of the HAL's read head. Published to shm so
 // the HAL reports the same number as SafetyOffset; see JB_OFF_JITTER_FRAMES.
@@ -240,6 +245,10 @@ public:
         // zero so the app never reads a stale count out of a reused region.
         shmSlavePortsConnected->store(0, std::memory_order_relaxed);
         shmDaemonXRuns->store(0, std::memory_order_relaxed);
+        // Protocol 14. The first publish_slave_health() after activate fills
+        // these in; until then a reused region must not show a stale layout.
+        shmWiringDeviation->store(0, std::memory_order_relaxed);
+        shmSlavePortsPresent->store(0, std::memory_order_relaxed);
         shmJitterFrames->store((uint64_t)g_jitter_frames, std::memory_order_release);
 
         // Protocol-10. The live netadapter pair the HAL's latency model needs,
@@ -288,6 +297,8 @@ public:
         // connection so the app can tell "streaming" from "feeding the DAW
         // silence against a corpse".
         jack_set_port_connect_callback(client, _port_connect_callback, this);
+        // The only notification that comes after a departed slave's ports are gone
+        jack_set_client_registration_callback(client, _client_registration_callback, this);
 
         lastTraceFrame = 0;
 
@@ -582,17 +593,65 @@ public:
         isVerbose = flag;
     }
 
-    // Auto-wire netmanager slave ports to our HAL bridge ports. Called once
-    // after activate() to pick up slaves that registered before us, and again
-    // from the port-registration callback when a new slave shows up later
-    // (netadapter reload, pi reboot, etc.). Idempotent: jack_connect returns
-    // EEXIST for already-connected pairs, which we treat as success.
-    //
-    // Policy is "first match per channel": the first *:from_slave_<n> seen is
-    // wired to JackBridge input_<n>, etc. The graph contract is fixed.
+    // Connect our ports to the slave's, per kDefaultWiring. Runs after activate,
+    // when a slave port registers, and on a reset. Not on a connection change:
+    // that would revert what the user removed on purpose.
     void auto_wire() {
-        wire_direction("from_slave", JackPortIsOutput, audioIn, nAudioIn);
-        wire_direction("to_slave",   JackPortIsInput,  audioOut, nAudioOut);
+        const char** srcs = jack_get_ports(client, NULL, JACK_DEFAULT_AUDIO_TYPE, JackPortIsOutput);
+        const char** dsts = jack_get_ports(client, NULL, JACK_DEFAULT_AUDIO_TYPE, JackPortIsInput);
+        for (const DefaultWire& w : kDefaultWiring) {
+            jack_port_t* local = local_port(w);
+            const char* peer = find_peer(w.input ? srcs : dsts, w.peer);
+            if (!local || !peer) continue;
+
+            // jack_connect takes source first, then destination.
+            const char* local_name = jack_port_name(local);
+            const char* src = w.input ? peer       : local_name;
+            const char* dst = w.input ? local_name : peer;
+
+            int rc = jack_connect(client, src, dst);
+            if (rc == 0) {
+                JB_LOG_INFO(jb_log_jack(),
+                    "auto-wire: %{public}s -> %{public}s", src, dst);
+            } else if (rc != EEXIST) {
+                JB_LOG_DEFAULT(jb_log_jack(),
+                    "auto-wire: jack_connect %{public}s -> %{public}s failed rc=%d",
+                    src, dst, rc);
+            }
+        }
+        if (srcs) jack_free(srcs);
+        if (dsts) jack_free(dsts);
+    }
+
+    // SIGHUP: put our six ports back to the default layout. Drops every
+    // connection that is not the default peer, then re-runs auto_wire for any
+    // default edge the user removed. Main thread only.
+    void reset_wiring() {
+        const char** srcs = jack_get_ports(client, NULL, JACK_DEFAULT_AUDIO_TYPE, JackPortIsOutput);
+        const char** dsts = jack_get_ports(client, NULL, JACK_DEFAULT_AUDIO_TYPE, JackPortIsInput);
+        int removed = 0;
+        for (const DefaultWire& w : kDefaultWiring) {
+            jack_port_t* local = local_port(w);
+            if (!local) continue;
+            const char* peer = find_peer(w.input ? srcs : dsts, w.peer);
+            const char** conns = jack_port_get_all_connections(client, local);
+            if (!conns) continue;
+            const char* local_name = jack_port_name(local);
+            for (const char** c = conns; *c; c++) {
+                if (peer && strcmp(*c, peer) == 0) continue;
+                const char* src = w.input ? *c         : local_name;
+                const char* dst = w.input ? local_name : *c;
+                if (jack_disconnect(client, src, dst) == 0) removed++;
+            }
+            jack_free(conns);
+        }
+        if (srcs) jack_free(srcs);
+        if (dsts) jack_free(dsts);
+        auto_wire();
+        publish_slave_health();
+        JB_LOG_DEFAULT(jb_log_jack(),
+            "rewire: reset to default layout, removed %d connection(s), deviation=0x%llx",
+            removed, (unsigned long long)shmWiringDeviation->load(std::memory_order_relaxed));
     }
 
     // Idempotent: on_shutdown already did this on the jackd-stop path.
@@ -653,9 +712,14 @@ public:
     static void _port_connect_callback(jack_port_id_t a, jack_port_id_t b,
                                        int connect, void* arg) {
         (void)a; (void)b; (void)connect;
-        // Any connect/disconnect anywhere in the graph is cheap to respond to:
-        // just recount our own ports on the main thread.
-        ((JackBridge*)arg)->mark_wire_dirty();
+        // Recount only. Never rewire here: auto_wire would put back a default
+        // connection that the user removed on purpose.
+        ((JackBridge*)arg)->mark_health_dirty();
+    }
+
+    static void _client_registration_callback(const char* name, int registered, void* arg) {
+        (void)name; (void)registered;
+        ((JackBridge*)arg)->mark_health_dirty();
     }
 
     void mark_wire_dirty() {
@@ -663,65 +727,82 @@ public:
         pthread_kill(g_main_thread, SIGUSR1);
     }
 
-    // Recount how many of our slave-facing ports currently have at least one
-    // connection, and publish the total (0..NUM_INPUT_CHANNELS+NUM_OUTPUT_CHANNELS)
-    // into shm. Main thread only — jack_port_connected is not RT-safe.
+    void mark_health_dirty() {
+        g_health_dirty.store(true, std::memory_order_release);
+        pthread_kill(g_main_thread, SIGUSR1);
+    }
+
+    // Recount the wiring of our six slave-facing ports and publish it. Main
+    // thread only -- jack_port_connected / jack_port_get_all_connections are
+    // not RT-safe.
     //
-    // This is a structural signal: it drops to 0 the moment jackd reaps a
-    // departed slave's ports. The fork's reaping fixes (Phase 2) are what make
-    // that reap prompt; until then the app leans on the xrun rate.
+    // SLAVE_PORTS_CONNECTED: ports with at least one connection. A structural
+    // signal: it drops to 0 the moment jackd reaps a departed slave's ports.
+    // SLAVE_PORTS_PRESENT: default peer ports that exist at all. 6 means the
+    // slave is up, so restarting it cannot fix anything.
+    // WIRING_DEVIATION: per-port bit, see JB_OFF_WIRING_DEVIATION.
     void publish_slave_health() {
-        int connected = 0;
-        for (int i = 0; i < nAudioIn; i++)
-            if (audioIn[i] && jack_port_connected(audioIn[i]) > 0) connected++;
-        for (int i = 0; i < nAudioOut; i++)
-            if (audioOut[i] && jack_port_connected(audioOut[i]) > 0) connected++;
+        const char** srcs = jack_get_ports(client, NULL, JACK_DEFAULT_AUDIO_TYPE, JackPortIsOutput);
+        const char** dsts = jack_get_ports(client, NULL, JACK_DEFAULT_AUDIO_TYPE, JackPortIsInput);
+        int connected = 0, present = 0;
+        uint64_t deviation = 0;
+        for (const DefaultWire& w : kDefaultWiring) {
+            const char* peer = find_peer(w.input ? srcs : dsts, w.peer);
+            if (peer) present++;
+            jack_port_t* local = local_port(w);
+            if (!local) continue;
+
+            bool has_peer = false, has_other = false;
+            const char** conns = jack_port_get_all_connections(client, local);
+            if (conns) {
+                connected++;
+                for (const char** c = conns; *c; c++) {
+                    if (peer && strcmp(*c, peer) == 0) has_peer = true;
+                    else has_other = true;
+                }
+                jack_free(conns);
+            }
+            if (has_other || (peer && !has_peer))
+                deviation |= w.input ? JB_WIRING_INPUT_BIT(w.local) : JB_WIRING_OUTPUT_BIT(w.local);
+        }
+        if (srcs) jack_free(srcs);
+        if (dsts) jack_free(dsts);
         shmSlavePortsConnected->store((uint64_t)connected, std::memory_order_release);
+        shmSlavePortsPresent->store((uint64_t)present, std::memory_order_release);
+        shmWiringDeviation->store(deviation, std::memory_order_release);
     }
 
 private:
-    // Walks all ports of the given direction, filters by short-name == "<role>_<n>",
-    // and connects the first match per channel to our local port `local[n-1]`.
-    // `flags` selects the *remote* port direction: JackPortIsOutput when we're
-    // looking for sources to feed our inputs, JackPortIsInput when we're looking
-    // for sinks for our outputs.
-    void wire_direction(const char* role, unsigned long flags,
-                        jack_port_t* const* local, int n_local) {
-        const char** ports = jack_get_ports(client, NULL,
-                                            JACK_DEFAULT_AUDIO_TYPE, flags);
-        if (!ports) return;
+    // The default graph, defined only here. The pi sends dry on 1-2 and wet on
+    // 3-4. Wet goes first, so a 2-channel recording gets the processed sound.
+    // Channel names match SA_Device.cpp.
+    struct DefaultWire {
+        bool input;         // true: peer feeds audioIn[local]; false: audioOut[local] feeds peer
+        int local;          // index into audioIn / audioOut
+        const char* peer;   // peer port short name
+    };
+    static constexpr DefaultWire kDefaultWiring[6] = {
+        { true,  0, "from_slave_3" },   // input_1  ModOut1
+        { true,  1, "from_slave_4" },   // input_2  ModOut2
+        { true,  2, "from_slave_1" },   // input_3  In1
+        { true,  3, "from_slave_2" },   // input_4  In2
+        { false, 0, "to_slave_1"   },   // output_1 Out1
+        { false, 1, "to_slave_2"   },   // output_2 Out2
+    };
 
-        for (int ch = 1; ch <= n_local; ch++) {
-            char suffix[32];
-            snprintf(suffix, sizeof(suffix), "%s_%d", role, ch);
+    jack_port_t* local_port(const DefaultWire& w) const {
+        if (w.input) return w.local < nAudioIn  ? audioIn[w.local]  : nullptr;
+        return              w.local < nAudioOut ? audioOut[w.local] : nullptr;
+    }
 
-            const char* match = NULL;
-            for (const char** p = ports; *p; p++) {
-                const char* colon = strrchr(*p, ':');
-                if (!colon) continue;
-                if (strcmp(colon + 1, suffix) != 0) continue;
-                match = *p;
-                break;
-            }
-            if (!match) continue;
-
-            // jack_connect takes source first, then destination.
-            const char* local_name = jack_port_name(local[ch - 1]);
-            const char* src = (flags & JackPortIsOutput) ? match      : local_name;
-            const char* dst = (flags & JackPortIsOutput) ? local_name : match;
-
-            int rc = jack_connect(client, src, dst);
-            if (rc == 0) {
-                JB_LOG_INFO(jb_log_jack(),
-                    "auto-wire: %{public}s -> %{public}s", src, dst);
-            } else if (rc != EEXIST) {
-                JB_LOG_DEFAULT(jb_log_jack(),
-                    "auto-wire: jack_connect %{public}s -> %{public}s failed rc=%d",
-                    src, dst, rc);
-            }
+    // First full port name in `ports` whose short name is `shortname`.
+    static const char* find_peer(const char** ports, const char* shortname) {
+        if (!ports) return nullptr;
+        for (const char** p = ports; *p; p++) {
+            const char* colon = strrchr(*p, ':');
+            if (colon && strcmp(colon + 1, shortname) == 0) return *p;
         }
-
-        jack_free(ports);
+        return nullptr;
     }
 
     bool isActive, isSyncMode, isVerbose;
@@ -1235,14 +1316,17 @@ main(int argc, char** argv)
     int ch, num_midiIn=-1, num_midiOut=-1;
     bool vflag=false;
 
-    // Block SIGINT/SIGTERM on every thread so they get delivered exclusively
-    // via sigwait() below. JACK threads inherit this mask, so the on_shutdown
-    // callback can raise SIGTERM and we'll catch it here for clean teardown.
+    // Block SIGINT/SIGTERM/SIGUSR1/SIGHUP on every thread so they get delivered
+    // exclusively via sigwait() below. JACK threads inherit this mask, so the
+    // on_shutdown callback can raise SIGTERM and we'll catch it here for clean
+    // teardown. SIGHUP is the app's "Reset Audio Connections" (and
+    // `jackbridge-ctl rewire`), sent through launchctl kill.
     sigset_t sigset;
     sigemptyset(&sigset);
     sigaddset(&sigset, SIGINT);
     sigaddset(&sigset, SIGTERM);
     sigaddset(&sigset, SIGUSR1);
+    sigaddset(&sigset, SIGHUP);
     pthread_sigmask(SIG_BLOCK, &sigset, NULL);
 
     // Capture before any JACK threads spawn so the port-registration callback
@@ -1313,16 +1397,22 @@ main(int argc, char** argv)
     jackBridge[0]->auto_wire();
     jackBridge[0]->publish_slave_health();
 
-    // Event loop. SIGUSR1 = slave ports changed, run auto_wire on the main
-    // thread (legal context for jack_connect). SIGINT/SIGTERM = teardown.
+    // Event loop. SIGUSR1 = slave ports or connections changed. Rewire only
+    // for a port change; recount for either. SIGHUP = reset our six ports to
+    // the default layout. Main thread is the legal context for jack_connect.
+    // SIGINT/SIGTERM = teardown.
     int sig = 0;
     while (true) {
         sigwait(&sigset, &sig);
         if (sig == SIGUSR1) {
-            if (g_wire_dirty.exchange(false, std::memory_order_acq_rel)) {
-                jackBridge[0]->auto_wire();
-                jackBridge[0]->publish_slave_health();
-            }
+            const bool rewire = g_wire_dirty.exchange(false, std::memory_order_acq_rel);
+            const bool recount = g_health_dirty.exchange(false, std::memory_order_acq_rel);
+            if (rewire) jackBridge[0]->auto_wire();
+            if (rewire || recount) jackBridge[0]->publish_slave_health();
+            continue;
+        }
+        if (sig == SIGHUP) {
+            jackBridge[0]->reset_wiring();
             continue;
         }
         break;

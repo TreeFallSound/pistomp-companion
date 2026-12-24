@@ -1,7 +1,7 @@
 import Foundation
 
 /// Snapshot of the /JackBridge shm control region. Field offsets are the
-/// `JB_OFF_*` constants from `jackbridge/shared/JackBridge.h` — protocol version 12.
+/// `JB_OFF_*` constants from `jackbridge/shared/JackBridge.h` — protocol version 14.
 /// Every field is a plain aligned uint64_t (compile-time asserted on the
 /// C++ side), so a read of UInt64 at these offsets is exact.
 struct ShmSnapshot {
@@ -72,18 +72,30 @@ struct ShmSnapshot {
     var daemonRecvCursor: UInt64 = 0
     var halStarveBlocks: UInt64 = 0
     var halStarveFrames: UInt64 = 0
+    /// Protocol-14. Bitmask of the daemon's six slave-facing ports whose
+    /// wiring differs from the default map: bits 0–3 = input_1..input_4,
+    /// bits 4–5 = output_1..output_2. The daemon owns the default map; the
+    /// app only reads this. Zero means "as installed".
+    var wiringDeviation: UInt64 = 0
+    /// Protocol-14. How many of the six default pi peer ports exist in the
+    /// JACK graph right now (0...6), connected or not.
+    var slavePortsPresent: UInt64 = 0
 
     /// Hardcoded on purpose, and it must stay that way. The offsets below are
     /// hand-copied literals the compiler cannot check against
     /// shared/JackBridge.h, so this constant is the tripwire that forces
     /// someone to re-verify them on a layout change. Deriving it from the
     /// header would let the app recompile past a bump and read stale offsets.
-    static let expectedProtocolVersion: UInt64 = 13
+    static let expectedProtocolVersion: UInt64 = 14
     static let driverStatusStarted: UInt64 = 2
     /// Full complement of daemon slave ports (NUM_INPUT_CHANNELS + NUM_OUTPUT_CHANNELS).
     static let slavePortsFull: UInt64 = 6
     static let faultDeviceNotAlive: UInt64 = 1 << 0
     static let faultBadRingGeometry: UInt64 = 1 << 1
+    /// `wiringDeviation` bits per menu line.
+    static let deviationWetInputs: UInt64 = 0b00_0011
+    static let deviationDryInputs: UInt64 = 0b00_1100
+    static let deviationOutputs: UInt64   = 0b11_0000
 }
 
 /// Read-only mapper of the /JackBridge POSIX shm region.
@@ -225,6 +237,8 @@ final class ShmReader {
         s.daemonRecvCursor    = field(0x2b8)
         s.halStarveBlocks     = field(0x2c0)
         s.halStarveFrames     = field(0x2c8)
+        s.wiringDeviation     = field(0x2d0)
+        s.slavePortsPresent   = field(0x2d8)
         return s
     }
 }

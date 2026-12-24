@@ -76,7 +76,17 @@ jack_connect netadapter:capture_2 system:playback_2
 
 Naming convention reminder, because netadapter's port labels are slave-local: `netadapter:playback_*` is where you send audio *toward* the master (so `system:capture` feeds it), and `netadapter:capture_*` is what arrives *from* the master (so it feeds `system:playback`).
 
-The Mac side wires *its* half of the graph automatically — JackBridge's daemon runs an auto-wire pass after activate and on every port-registration callback, so once the netadapter shows up on the master, `pistomp:from_slave_* → JackBridge #1:input_*` and `JackBridge #1:output_* → pistomp:to_slave_*` are established without any `jack_connect` on the Mac.
+The Mac side wires *its* half of the graph automatically — JackBridge's daemon runs an auto-wire pass after activate and on every port-registration callback, so once the netadapter shows up on the master, the default layout is established without any `jack_connect` on the Mac. The default map is a fixed table in the daemon (`kDefaultWiring`), not channel-for-channel:
+
+| Pi sends | Master port | JackBridge port | Mac input channel |
+|---|---|---|---|
+| wet (mod-host out) | `pistomp:from_slave_3` / `_4` | `input_1` / `input_2` | 1–2 **ModOut1 / ModOut2** |
+| dry (`system:capture`) | `pistomp:from_slave_1` / `_2` | `input_3` / `input_4` | 3–4 **In1 / In2** |
+| — | `pistomp:to_slave_1` / `_2` | from `output_1` / `output_2` | outputs 1–2 |
+
+The pi side is unchanged — it still sends dry on its channels 1/2 and wet on 3/4 (`jackbridge-pi-up`). The swap to wet-first happens only in the Mac daemon's wiring, so a DAW's default stereo input records the processed signal.
+
+A connection change does not re-run auto-wire. A default connection that you remove with `jack_disconnect` (or a non-default one you add) stays until a slave port registers again (a netadapter reload, a pi reboot, or a replug), or until you reset it: the menu's **Reset Audio Connections**, or `jackbridge-ctl rewire`. Both send `SIGHUP` to `JackBridged`, which drops every non-default connection on its six ports and re-runs auto-wire. `just shm` shows the state as `wiringDeviation` (0 = default layout).
 
 ### Sanity checks
 

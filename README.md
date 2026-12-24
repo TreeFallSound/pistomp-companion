@@ -54,7 +54,7 @@ Mac.
    The `installer` command does not do the Gatekeeper check. To install with
    a double-click, first remove the quarantine attribute with
    `xattr -c ~/Downloads/*.pkg`.
-7. **Open PiStomp Companion.** The app starts the audio stack. The app has no
+7. **Open PiStomp Companion.** Select **Start JackBridge** in its menu. The app has no
    Dock icon and no window. Its icon is in the menu bar.
 8. **Send an ssh key to the pi.** At the first start, the app opens a Terminal
    window and runs `ssh-copy-id`. Type the pi password one time. The app then
@@ -78,19 +78,30 @@ Open the DAW. Select **pi-Stomp (<host>)** as the audio device.
 
 The app has no Dock icon and no window. Find the pi-Stomp icon in the menu
 bar. The icon shows the connection state. The menu has start, stop, restart,
-SSH, Deploy, MOD-UI, and diagnostics.
+Routing, SSH, Deploy, MOD-UI, and diagnostics.
 
-The app owns the service lifecycle. When you open the app, it starts the audio
-stack. When you quit the app, it stops the stack. The pi holds no settings of
+The app owns the service lifecycle. Select **Start JackBridge** to start the
+audio stack; to open the app is not sufficient. When you quit the app, it stops the stack. The pi holds no settings of
 its own: the Mac sends the tuning values to the pi before each start.
 
 ### Audio channels in your DAW
 
-| DAW channel | Source |
-|-------------|--------|
-| In1, In2    | Hardware capture from the pi, before the pedalboard |
-| ModOut1/2   | The signal after the pedalboard |
-| Out1/2      | The stereo monitor return to the pi |
+| Device input | DAW channel  | Source |
+|--------------|--------------|--------|
+| 1, 2         | ModOut1, ModOut2 | The pi-Stomp output, after the pedalboard |
+| 3, 4         | In1, In2 | The pi-Stomp input, before the pedalboard |
+
+| Device output | DAW channel | Destination |
+|---------------|-------------|-------------|
+| 1, 2          | Out1, Out2  | The stereo monitor return to the pi |
+
+Record inputs 1–2 to track the processed sound. Record inputs 3–4 as well to
+keep a clean DI for re-amping.
+
+The **Routing** submenu shows this layout. A line reads **— changed** when
+another JACK program has rewired that pair. **Reset Audio Connections** puts
+all six connections back to the layout above without a restart, so the DAW
+keeps the device. It is enabled only when the layout differs.
 
 ---
 

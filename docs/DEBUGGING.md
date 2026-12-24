@@ -43,6 +43,8 @@ healthy line.
 | `driverFault` | `0 (none)` | `DEVICE_NOT_ALIVE` means the driver feeds silence; `BAD_RING_GEOMETRY` means the current N/P/J cannot fit safely in the ring. |
 | `daemonAlive` | advances | A frozen counter means the daemon died or blocked. |
 | `slavePortsConnected` | `6 of 6` | `0 of 6` means the pi's netadapter is absent. Read the pi's journal. |
+| `slavePortsPresent` | `6 of 6` | How many of the six default peer ports (`from_slave_1..4`, `to_slave_1..2`) exist in the JACK graph at all. Below 6, the slave is down or half-registered; restarting it (`jackbridge-ctl pi-start`) is the fix. At 6, the slave is up and `pi-start` cannot change anything. |
+| `wiringDeviation` | `0x00` | Bits 0–3 are `input_1..4`, bits 4–5 `output_1..2`. A set bit means that port has a connection other than its default peer, or its peer exists and is not connected to it. A user `jack_connect`/`jack_disconnect` did it; it persists until reset. Fix: menu **Reset Audio Connections**, or `jackbridge-ctl rewire`. |
 | `deviceName` | the pi's name | An empty name means no daemon has attached. |
 
 `driverStatus` deserves care. The daemon returns early and writes silence

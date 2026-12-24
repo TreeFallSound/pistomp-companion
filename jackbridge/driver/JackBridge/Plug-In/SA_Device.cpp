@@ -1017,7 +1017,7 @@ void	SA_Device::Device_GetPropertyData(AudioObjectID inObjectID, pid_t inClientP
 		case kAudioObjectPropertyElementName:
 			//	Device-scope channel labels. REAPER (and others) query here
 			//	with mElement = absolute 1-based channel index, not via Stream
-			//	objects. Layout: 4 inputs [In1, In2, ModOut1, ModOut2],
+			//	objects. Layout: 4 inputs [ModOut1, ModOut2, In1, In2],
 			//	2 outputs [Out1, Out2]. The Stream-level handler stays for
 			//	hosts that walk that path; this one covers Device-scope walkers.
 			{
@@ -1025,10 +1025,10 @@ void	SA_Device::Device_GetPropertyData(AudioObjectID inObjectID, pid_t inClientP
 				CFStringRef name = CFSTR("");
 				if (inAddress.mScope == kAudioObjectPropertyScopeInput) {
 					switch (inAddress.mElement) {
-						case 1: name = CFSTR("In1"); break;
-						case 2: name = CFSTR("In2"); break;
-						case 3: name = CFSTR("ModOut1"); break;
-						case 4: name = CFSTR("ModOut2"); break;
+						case 1: name = CFSTR("ModOut1"); break;
+						case 2: name = CFSTR("ModOut2"); break;
+						case 3: name = CFSTR("In1"); break;
+						case 4: name = CFSTR("In2"); break;
 					}
 				} else if (inAddress.mScope == kAudioObjectPropertyScopeOutput) {
 					switch (inAddress.mElement) {
@@ -1394,7 +1394,7 @@ void	SA_Device::Stream_GetPropertyData(AudioObjectID inObjectID, pid_t inClientP
 		case kAudioObjectPropertyElementName:
 			//	Per-channel labels surfaced to DAWs. mElement is 1-based within
 			//	the stream (1 = first channel, 2 = second). Layout: 4 inputs
-			//	[In1, In2, ModOut1, ModOut2] across 2 stereo input streams,
+			//	[ModOut1, ModOut2, In1, In2] across 2 stereo input streams,
 			//	2 outputs [Out1, Out2] in 1 stereo output stream.
 			{
 				ThrowIf(inDataSize < sizeof(CFStringRef), CAException(kAudioHardwareBadPropertySizeError), "SA_Device::Stream_GetPropertyData: not enough space for the return value of kAudioObjectPropertyElementName for the stream");
@@ -1403,10 +1403,10 @@ void	SA_Device::Stream_GetPropertyData(AudioObjectID inObjectID, pid_t inClientP
 				UInt32 ch = inAddress.mElement;
 				CFStringRef name = CFSTR("");
 				if (isInput) {
-					if (streamIdx == 0 && ch == 1) name = CFSTR("In1");
-					else if (streamIdx == 0 && ch == 2) name = CFSTR("In2");
-					else if (streamIdx == 1 && ch == 1) name = CFSTR("ModOut1");
-					else if (streamIdx == 1 && ch == 2) name = CFSTR("ModOut2");
+					if (streamIdx == 0 && ch == 1) name = CFSTR("ModOut1");
+					else if (streamIdx == 0 && ch == 2) name = CFSTR("ModOut2");
+					else if (streamIdx == 1 && ch == 1) name = CFSTR("In1");
+					else if (streamIdx == 1 && ch == 2) name = CFSTR("In2");
 				} else {
 					if (streamIdx == 0 && ch == 1) name = CFSTR("Out1");
 					else if (streamIdx == 0 && ch == 2) name = CFSTR("Out2");

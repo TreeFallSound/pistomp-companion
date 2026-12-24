@@ -152,6 +152,9 @@ enum NetworkDiagnostics {
             ("writeFrameNumber[1] 0x198", snap.writeFrameNumber[1]),
             ("jackPeriodFrames 0x1a0", snap.jackPeriodFrames),
             ("jackSampleRate 0x1a8", snap.jackSampleRate),
+            ("slavePortsConnected 0x1b0", snap.slavePortsConnected),
+            ("wiringDeviation 0x2d0", snap.wiringDeviation),
+            ("slavePortsPresent 0x2d8", snap.slavePortsPresent),
         ]
         for (name, v) in rows { s += String(format: "  %-26s %llu (0x%llx)\n", (name as NSString).utf8String!, v, v) }
         s += "\n"

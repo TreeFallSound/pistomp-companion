@@ -16,6 +16,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var sshItem: NSMenuItem!
     private var deployMenu: NSMenu!
     private var deployItem: NSMenuItem!
+    private var routingMenu: NSMenu!
+    private var routingWetItem: NSMenuItem!
+    private var routingDryItem: NSMenuItem!
+    private var routingOutItem: NSMenuItem!
+    private var resetConnectionsItem: NSMenuItem!
     private var deployRefreshGeneration = 0
     /// True from the click on a PR until its confirmation is answered. The
     /// working-copy survey is an ssh round trip behind a modal progress
@@ -145,6 +150,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         moduiItem.action = state.piReachable ? #selector(openModUI(_:)) : nil
         sshItem.action = state.piReachable ? #selector(openSSH(_:)) : nil
         deployItem.isEnabled = state.piReachable
+        refreshRoutingMenu()
 
         if state.jackCondition == .ourServer && previousJackCondition != .ourServer {
             confirmExistingJackServer()
@@ -358,6 +364,28 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         m.addItem(restartItem)
         m.addItem(.separator())
 
+        // Informational lines plus the one repair. The daemon owns the
+        // default map and publishes only whether each port deviates from it;
+        // the labels here restate that map, they do not decide it.
+        routingMenu = NSMenu()
+        routingMenu.delegate = self
+        routingMenu.autoenablesItems = false
+        routingWetItem = NSMenuItem(title: Self.routingWetTitle, action: nil, keyEquivalent: "")
+        routingDryItem = NSMenuItem(title: Self.routingDryTitle, action: nil, keyEquivalent: "")
+        routingOutItem = NSMenuItem(title: Self.routingOutTitle, action: nil, keyEquivalent: "")
+        for line in [routingWetItem!, routingDryItem!, routingOutItem!] {
+            line.isEnabled = false
+            routingMenu.addItem(line)
+        }
+        routingMenu.addItem(.separator())
+        resetConnectionsItem = item("Reset Audio Connections", #selector(resetAudioConnections(_:)))
+        resetConnectionsItem.isEnabled = false
+        routingMenu.addItem(resetConnectionsItem)
+        let routingItem = NSMenuItem(title: "Routing", action: nil, keyEquivalent: "")
+        routingItem.submenu = routingMenu
+        m.addItem(routingItem)
+        m.addItem(.separator())
+
         moduiItem = item("Open MOD-UI", #selector(openModUI(_:)))
         sshItem = item("SSH to pi-Stomp", #selector(openSSH(_:)))
         deployMenu = NSMenu()
@@ -385,6 +413,35 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
         i.target = self
         return i
+    }
+
+    private static let routingWetTitle = "Inputs 1–2: ModOut1, ModOut2 (after the pedalboard)"
+    private static let routingDryTitle = "Inputs 3–4: In1, In2 (before the pedalboard)"
+    private static let routingOutTitle = "Outputs 1–2: Out1, Out2"
+
+    /// Rebuilds the Routing lines from `lastState`. Called when the menu
+    /// opens and on every published state, so an open menu tracks the graph.
+    ///
+    /// The deviation mask is only trusted with a live heartbeat on a matching
+    /// protocol: a stale region outlives the daemon, and a mismatched one has
+    /// its fields at offsets this build does not know.
+    private func refreshRoutingMenu() {
+        guard routingMenu != nil else { return }
+        let daemonLive: Bool
+        switch lastState.health {
+        case .stackDown, .protocolMismatch:
+            daemonLive = false
+        case .noAudioFromPi, .streaming, .startedIdle, .linkedIdle, .piUnreachable:
+            daemonLive = true
+        }
+        let deviation = daemonLive ? lastState.snapshot.wiringDeviation : 0
+        func title(_ base: String, _ bits: UInt64) -> String {
+            deviation & bits != 0 ? "\(base) — changed" : base
+        }
+        routingWetItem.title = title(Self.routingWetTitle, ShmSnapshot.deviationWetInputs)
+        routingDryItem.title = title(Self.routingDryTitle, ShmSnapshot.deviationDryInputs)
+        routingOutItem.title = title(Self.routingOutTitle, ShmSnapshot.deviationOutputs)
+        resetConnectionsItem.isEnabled = deviation != 0
     }
 
     // MARK: - actions
@@ -460,6 +517,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 completion(outcome)
             }
         }
+    }
+
+    @objc private func resetAudioConnections(_ s: Any?) {
+        runCtl("rewire")
     }
 
     @objc private func openModUI(_ s: Any?) {
@@ -562,6 +623,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
 extension AppDelegate: NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
+        if menu === routingMenu {
+            refreshRoutingMenu()
+            return
+        }
         guard menu === deployMenu else { return }
         refreshDeployMenu()
     }

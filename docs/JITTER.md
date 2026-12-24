@@ -188,7 +188,7 @@ workgroups. Treat this axis as tuning, not cause.
   tested, including while clicking. The HAL is not the bottleneck. This is the
   third independent confirmation; stop testing it.
 - The xrun stanza shape from point 4 below is a **graph ordering artifact**:
-  auto-wire makes `pistomp:from_slave_N -> JackBridge #1:input_N`, so
+  auto-wire connects `pistomp:from_slave_*` to `JackBridge #1:input_*`, so
   JackBridge runs downstream. `JackBridge #1 ... state = Triggered` means it
   never got its turn behind `pistomp`. Its xruns are derivative — do not read
   them as an independent fault.
