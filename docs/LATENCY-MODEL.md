@@ -184,10 +184,12 @@ for it.
 
 **The four inputs are not homogeneous.** This is why the omission matters.
 
-| Mac input | JACK port | Signal | Passes mod-host |
+| Mac input | JACK port on the pi | Signal | Passes mod-host |
 |-----------|-----------|--------|-----------------|
-| In1 / In2 | `netadapter:playback_1` / `_2` | dry | no |
-| In3 / In4 | `netadapter:playback_3` / `_4` (ModOut1 / ModOut2) | wet | yes |
+| 1–2 Wet L / Wet R | `netadapter:playback_3` / `_4` | wet | yes |
+| 3–4 Dry L / Dry R | `netadapter:playback_1` / `_2` | dry | no |
+
+The Mac daemon's auto-wire crosses them: `from_slave_3/4` feed Mac inputs 1–2.
 
 One advertised figure describes both pairs. It is correct for the dry pair and
 too small for the wet pair.
@@ -220,10 +222,10 @@ values and then discards them. Both claims come from upstream source; see
 `docs/mod-latency.md` for the citations.
 
 **What to do about it.** Treat the advertised figure as the dry-pair number.
-Do not trust it for In3 / In4.
+Do not trust it for inputs 1–2 (Wet L / Wet R).
 
 The audible consequence is a phase error, not a delay a user can hear on its
-own. A user who mixes In1 / In2 against In3 / In4 in the DAW is summing two
+own. A user who mixes Wet L / Wet R against Dry L / Dry R in the DAW is summing two
 copies of one signal at different delays, and the DAW aligns both by the same
 advertised figure. Delay compensation therefore corrects neither pair
 relatively. Comb filtering is the result.

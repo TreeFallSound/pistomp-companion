@@ -195,11 +195,13 @@ connect() {
     return 0
 }
 
-# 1/2: raw hardware capture → first stereo pair on the Mac (In1/In2).
+# 1/2: raw hardware capture (dry). The Mac daemon wires these to its inputs
+# 3/4 (Dry L/Dry R); see kDefaultWiring in jackbridge/daemon/JackBridge.cpp.
 connect system:capture_1 netadapter:playback_1
 connect system:capture_2 netadapter:playback_2
 
-# 3/4: post-mod-host wet feed → second stereo pair (ModOut1/ModOut2). Port
+# 3/4: post-mod-host wet feed. The Mac daemon wires these to its inputs 1/2
+# (Wet L/Wet R), so a DAW's default stereo input records the wet signal. Port
 # naming varies across mod-host configurations; first-match wins. The grep
 # checks `jack_lsp -p` output ("port\n\tproperties: output,") so we only
 # accept source ports — guards against accidentally picking an input port

@@ -4,7 +4,7 @@ The original JackBridge revival plan (Phases 1–4) is complete and shipped as
 `v0.2.0`. This repository now owns the PiStomp Companion app and the
 JackBridge engine it installs.
 
-See [`docs/releases.md`](../docs/releases.md) for release history and
+See [`CHANGELOG.md`](../CHANGELOG.md) for release history and
 [`docs/architecture.md`](../docs/architecture.md) for the design.
 
 This file is now the **action list** — only items still owed. Already-

@@ -105,6 +105,10 @@ int main(int argc, char** argv)
            field(base, JB_OFF_DAEMON_ALIVE));
     printf("  slavePortsConnected   %" PRIu64 " of 6\n",
            field(base, JB_OFF_SLAVE_PORTS_CONNECTED));
+    printf("  slavePortsPresent     %" PRIu64 " of 6   (default peer ports in the graph; 6 = slave up)\n",
+           field(base, JB_OFF_SLAVE_PORTS_PRESENT));
+    printf("  wiringDeviation       0x%02" PRIx64 "   (bits 0-3 in1-4, 4-5 out1-2 off the default map; 0 = default)\n",
+           field(base, JB_OFF_WIRING_DEVIATION));
     printf("  daemonXRuns           %" PRIu64 "\n", field(base, JB_OFF_DAEMON_XRUNS));
     printf("  resyncRequest         %" PRIu64 "   (app -> daemon+driver; both re-anchor on a new nonce)\n",
            field(base, JB_OFF_RESYNC_REQUEST));

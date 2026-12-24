@@ -16,6 +16,8 @@
 #   jackbridge-ctl pi-start        # start the pi slave only; idempotent, no Mac bounce
 #                                  # exit 0 = running, 3 = no wired link on the pi,
 #                                  # 1 = unreachable or a real start failure
+#   jackbridge-ctl rewire          # reset the daemon's 6 ports to the default layout
+#                                  # (SIGHUP to JackBridged; no sudo, no stack bounce)
 #   jackbridge-ctl logs            # tail -f the agent log files
 #
 # Maintainer only (not in the Companion menu):
@@ -209,7 +211,7 @@ bootstrap_agent() {
     }
 }
 usage() {
-    sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -316,6 +318,18 @@ cmd_pi_start() {
     esac
 }
 
+# `rewire` is the app's "Reset Audio Connections". The daemon owns the default
+# map; SIGHUP makes it drop every non-default connection on its six ports and
+# re-run auto-wire. It never bounces an agent, so DeviceIsAlive stays 1.
+cmd_rewire() {
+    if /bin/launchctl kill SIGHUP "$DOMAIN/com.treefallsound.companion.daemon"; then
+        echo "rewire: asked JackBridged to reset to the default layout"
+    else
+        echo "rewire: JackBridged is not running" >&2
+        exit 1
+    fi
+}
+
 # `repair` is the heavy, sure-fire re-anchor: bounce coreaudiod (the only
 # place the plug-in's shm region is created / device name rebuilt), then the
 # two agents. Maintainer-only since Task C (docs/plan-replug-recovery.md):
@@ -358,6 +372,7 @@ case "${1:-}" in
     status)    cmd_status ;;
     pi-status) cmd_pi_status ;;
     pi-start)  cmd_pi_start ;;
+    rewire)    cmd_rewire ;;
     repair)    cmd_repair ;;
     logs)      cmd_logs ;;
     *)         usage ;;

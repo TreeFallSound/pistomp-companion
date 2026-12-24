@@ -25,10 +25,12 @@ Intentionally **not** enabled at boot — netadapter's encode/decode is real CPU
 
 ## What the DAW sees
 
-| DAW input  | Source on the pi                                           |
-|------------|------------------------------------------------------------|
-| In1, In2   | Raw hardware capture — guitar pre-pedalboard (reamp source) |
-| ModOut1/2  | Post-mod-host wet — same audio as the headphone jack       |
+| DAW input      | Source on the pi                                            |
+|----------------|-------------------------------------------------------------|
+| Wet L, Wet R (1–2) | Post-mod-host wet — same audio as the headphone jack (netadapter channels 3/4) |
+| Dry L, Dry R (3–4) | Raw hardware capture — guitar pre-pedalboard, reamp source (netadapter channels 1/2) |
+
+The pi sends dry on its netadapter channels 1/2 and wet on 3/4; the Mac daemon's auto-wire puts wet on DAW inputs 1–2.
 
 | DAW output | Goes to                                                    |
 |------------|------------------------------------------------------------|
@@ -97,7 +99,7 @@ Round-trip on direct Ethernet at 128/2/48k is ~20 ms — see `docs/spike-c-laten
 
 ### Channel wiring
 
-`jackbridge-pi-up` does the post-load `jack_connect`s. Edit it if you want a different topology (e.g. send dry to ModOut1, or feed a specific `effect_NN:out` to In3/In4) and `systemctl restart`. The mod-host wet port name varies across builds (`mod-monitor:out_*` vs `mod-host:monitor-out_*`); first match wins, candidate list is at the top of `wire_wet`.
+`jackbridge-pi-up` does the post-load `jack_connect`s. Edit it if you want a different topology (e.g. send dry to `netadapter:playback_3`, or feed a specific `effect_NN:out` to Wet L/R via `netadapter:playback_3/4`) and `systemctl restart`. Which Mac input each netadapter channel lands on is the Mac daemon's auto-wire table (`kDefaultWiring`), not this script. The mod-host wet port name varies across builds (`mod-monitor:out_*` vs `mod-host:monitor-out_*`); first match wins, candidate list is at the top of `wire_wet`.
 
 ## Installed layout
 

@@ -111,6 +111,11 @@ final class PiSlaveHealer {
     /// bug is nobody having opened the device yet — the user turns the pedal
     /// on, looks at the menu bar, and waits — which reads as `.piUnreachable`
     /// or `.linkedIdle`. Keying on the port count covers every one of them.
+    ///
+    /// Not eligible when all six pi peer ports exist (`slavePortsPresent ==
+    /// 6`): the slave *is* there and merely unwired from us, so `pi-start`
+    /// would be a no-op against a running unit. That shape is a routing
+    /// change, and the fix is the menu's Reset Audio Connections.
     private func eligible(_ state: StatusMonitor.State) -> Bool {
         switch state.health {
         case .stackDown, .protocolMismatch:
@@ -123,6 +128,7 @@ final class PiSlaveHealer {
         guard state.jackCondition != .waitingForNetwork else { return false }
         guard macHasEthernet() else { return false }
         guard state.piReachable else { return false }
+        guard state.snapshot.slavePortsPresent < ShmSnapshot.slavePortsFull else { return false }
         return state.snapshot.slavePortsConnected == 0
     }
 
