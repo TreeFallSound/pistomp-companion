@@ -334,7 +334,7 @@ static_assert(std::atomic<uint64_t>::is_always_lock_free,
 
  P and f_s are discovered from the Pi at startup, so this must be evaluated at
  runtime — a compile-time constant would only be right at the reference config
- (P=64, f_s=48000, which yields 722).
+ (P=64, f_s=48000, which yields 1298).
 ******************************************************************************/
 // jackd -n on the pi (pistomp-arch jackdrc).
 #define JB_ALSA_PERIODS_PI          2
@@ -348,8 +348,9 @@ static_assert(std::atomic<uint64_t>::is_always_lock_free,
 // JB_OFF_NET_LATENCY_CYCLES / JB_OFF_NET_RING_FRAMES. Keep these equal to the
 // config.plist defaults so a first boot with no published pair advertises the
 // number the link will actually cost. L=2 with G=512 was recorded as unstable
-// under mod-host load (2026-08-30); L=4 / G=1024 is the stable pair.
-#define JB_NET_LATENCY_CYCLES       4
+// under mod-host load (2026-08-30). L=4 missed late packets on a busy Mac: 69 s
+// with dropouts in 15 min, against 2 s at L=7 (2026-12-24).
+#define JB_NET_LATENCY_CYCLES       7
 #define JB_NETADAPTER_RING_FRAMES   1024
 // Daemon write-ahead safety margin in frames. Reported via
 // kAudioDevicePropertySafetyOffset; the DAW adds it on top of the one-way

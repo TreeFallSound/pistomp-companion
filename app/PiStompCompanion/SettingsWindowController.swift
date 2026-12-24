@@ -286,7 +286,7 @@ final class SettingsWindowController: NSWindowController {
             jitterPopup.selectItem(withTitle: String(ConfigStore.defaultJitterFrames))
         }
 
-        select(netLatencyPopup, String(ConfigStore.int(values, "NetLatency", 4)))
+        select(netLatencyPopup, String(ConfigStore.int(values, "NetLatency", 7)))
         select(netRingPopup, String(ConfigStore.int(values, "NetRing", 1024)))
         rtNapiField.stringValue = String(ConfigStore.int(values, "NetRtNapi", 72))
         rtIrqField.stringValue = String(ConfigStore.int(values, "NetRtIrq", 73))
@@ -366,7 +366,7 @@ final class SettingsWindowController: NSWindowController {
 
         // Pi tuning. Validate before the restart prompt: a bad value here is
         // worth catching now, not after the audio has stopped.
-        let netLatency = Int(netLatencyPopup.selectedItem?.title ?? "") ?? 4
+        let netLatency = Int(netLatencyPopup.selectedItem?.title ?? "") ?? 7
         let netRing = Int(netRingPopup.selectedItem?.title ?? "") ?? 1024
         // The loop pair is coupled. The resampler drives ring occupancy toward
         // the midpoint, so cushion beyond it overruns — and it overruns on the
@@ -454,7 +454,7 @@ private enum ConfigStore {
         // which is not the same as a default. Mirrors PI_CONFIG_KEYS in
         // jackbridge/tools/jackbridge-ctl and the JACKBRIDGE_* table in
         // jackbridge/pi/bin/jackbridge-napi-rt.
-        "NetLatency": 4,
+        "NetLatency": 7,
         "NetRing": 1024,
         "NetRtNapi": 72,
         "NetRtIrq": 73,
@@ -467,7 +467,7 @@ private enum ConfigStore {
         "NetNicOffload": "",
     ]
 
-    static let netLatencyChoices = [2, 3, 4, 5, 6, 8]
+    static let netLatencyChoices = [2, 3, 4, 5, 6, 7, 8]
     static let netRingChoices = [512, 1024, 2048, 4096]
     static let governorChoices = ["", "performance", "schedutil", "ondemand", "powersave"]
     static let qdiscChoices = ["", "pfifo_fast", "fq_codel", "noqueue"]

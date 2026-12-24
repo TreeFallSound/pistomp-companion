@@ -114,17 +114,17 @@ done < <(JACK_PROMISCUOUS_SERVER=jack JACK_NO_START_SERVER=1 jack_lsp -l 2>/dev/
 # set on one machine and cannot observe on either. That is worse than a value
 # the pi refuses.
 NET_LATENCY_REQ="${JACKBRIDGE_NET_LATENCY:-}"
-NET_LATENCY="${NET_LATENCY_REQ:-4}"
+NET_LATENCY="${NET_LATENCY_REQ:-7}"
 case "$NET_LATENCY" in
     ''|*[!0-9]*|0)
-        log "WARNING NetLatency '$NET_LATENCY' is not a positive integer; using 4"
-        NET_LATENCY=4 ;;
+        log "WARNING NetLatency '$NET_LATENCY' is not a positive integer; using 7"
+        NET_LATENCY=7 ;;
 esac
 if [ "$NET_LATENCY" -gt 30 ]; then
     log "WARNING NetLatency $NET_LATENCY exceeds the maximum; clamped to 30"
     NET_LATENCY=30
 fi
-[ -n "$NET_LATENCY_REQ" ] || log "NetLatency unset in /etc/default/jackbridge; using default 4"
+[ -n "$NET_LATENCY_REQ" ] || log "NetLatency unset in /etc/default/jackbridge; using default 7"
 
 # -g sizes the slip ring. It is NOT independent of -l: the resampler drives
 # ring occupancy toward the midpoint (g/2), and -l demands NET_LATENCY * period

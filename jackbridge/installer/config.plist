@@ -39,7 +39,7 @@
          toward the midpoint. Raise them together. The daemon publishes both to
          shm, so the DAW's latency figure follows them automatically. -->
     <key>NetLatency</key>
-    <integer>4</integer>
+    <integer>7</integer>
     <key>NetRing</key>
     <integer>1024</integer>
 

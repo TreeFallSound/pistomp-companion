@@ -9,7 +9,7 @@ Where this model and the code disagree, one of the two is wrong. Section 8
 lists the disagreements that are open.
 
 Reference conditions for all arithmetic: `f_s` = 48000 Hz, `P` = 64 frames,
-`L` = 4 cycles, `G` = 1024 frames, `J` = 128 frames, shm ring = 4096 frames,
+`L` = 7 cycles, `G` = 1024 frames, `J` = 128 frames, shm ring = 4096 frames,
 `N` = 32…1024 frames.
 
 | Frames | Time at 48 kHz |
@@ -319,7 +319,7 @@ below `N = P` the boundary latency is pinned at `P`.
 **The advertised latency omits this term.** The published expression
 
 ```
-one-way = 1 + (N_pi + L + 3)*P + G/2 + T_wire = 1106 frames at the reference
+one-way = 1 + (N_pi + L + 3)*P + G/2 + T_wire = 1298 frames at the reference
 ```
 
 has a term for every JACK cycle stage, the slip ring, the wire, and `L`. It
@@ -356,13 +356,15 @@ available cushion at one of the two documented failure sites.
 ### 5.3 B8 — the network loop budget
 
 ```
-Budget:  L * P / f_s = 5.333 ms
+Budget:  L * P / f_s = 9.333 ms
 Measured RTT (Mac -> pi): min 1.121  avg 2.386  max 7.517  sd 1.335 ms
-Required L >= ceil(7.517 / 1.333) = 6 cycles.  Deployed L = 4.
+Required L >= ceil(7.517 / 1.333) = 6 cycles.  Deployed L = 7.
 ```
 
-`L` = 4 covers the mean plus 2 sigma and nothing more, against a
-distribution with a 7.5 ms tail on a 2.4 ms mean.
+`L` = 4 covered the mean plus 2 sigma and nothing more, against a
+distribution with a 7.5 ms tail on a 2.4 ms mean. On a busy Mac, packets came
+up to 5 ms after its deadline: 69 s with dropouts in 15 min. `L` = 7 gave 2 s
+(2026-12-24, one Mac).
 
 The coupling constraint is `G/2 > L * P`:
 
@@ -371,11 +373,11 @@ The coupling constraint is `G/2 > L * P`:
 | 4 | 512 | 256 | 256 | **NO, equal** | 5.33 ms |
 | **6** | **512** | 384 | 256 | **NO** | 8.00 ms — **pi xruns ~2/s** |
 | 4 | 1024 | 256 | 512 | yes | 5.33 ms |
-| **6** | **1024** | 384 | 512 | **yes** | **8.00 ms** |
+| 6 | 1024 | 384 | 512 | yes | 8.00 ms |
+| **7** | **1024** | 448 | 512 | **yes, deployed** | **9.33 ms** |
 
-**The arithmetic prescribes `L` = 6 with `G` = 1024.** The documented failure
-of `-l 6 -g 512` is a failure of the *pair*, not of `L` = 6. The
-`L` = 6 / `G` = 1024 pair is untested.
+The documented failure of `-l 6 -g 512` is a failure of the *pair*, not of
+`L` = 6. At `P` = 128, `L` = 7 needs `G` = 2048.
 
 ### 5.4 B4 — the slip ring against jitter
 
