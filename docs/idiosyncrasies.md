@@ -252,9 +252,9 @@ non-default connection on the six ports and re-runs auto-wire. It bounces
 nothing, so `DeviceIsAlive` stays 1.
 
 `slavePortsPresent` (same protocol) counts the six default peer ports that
-exist at all. At 6 the slave is up, so `PiSlaveHealer` does not call
-`pi-start`: `systemctl start` on an active unit changes nothing, and a
-deviation is fixed only by the reset.
+exist at all. `PiSlaveHealer` calls `pi-start` only at 0. JACK sends its last
+port notification before it removes the ports, so the daemon also recounts when
+a JACK client leaves.
 
 ## netJACK2 slave reconnection — stale master entries
 

@@ -519,21 +519,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Asks the daemon to put its six ports back on the default map. SIGHUP
-    /// is the daemon's reset request: it drops every non-default connection
-    /// and rewires. No stack bounce, so the DAW keeps the device.
     @objc private func resetAudioConnections(_ s: Any?) {
-        let target = "gui/\(getuid())/com.treefallsound.companion.daemon"
-        DispatchQueue.global(qos: .userInitiated).async {
-            let r = ProcessRunner.run("/bin/launchctl", args: ["kill", "SIGHUP", target], timeout: 5)
-            if let launchError = r.launchError {
-                NSLog("launchctl kill SIGHUP \(target) failed to launch: \(launchError)")
-            } else if r.timedOut {
-                NSLog("launchctl kill SIGHUP \(target) timed out; killed")
-            } else if r.status != 0 {
-                NSLog("launchctl kill SIGHUP \(target) exit \(r.status.map(String.init) ?? "?"): \(r.combined)")
-            }
-        }
+        runCtl("rewire")
     }
 
     @objc private func openModUI(_ s: Any?) {

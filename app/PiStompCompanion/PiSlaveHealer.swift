@@ -105,17 +105,10 @@ final class PiSlaveHealer {
 
     /// The stack is up, the pi answers, and the slave is not there.
     ///
-    /// `slavePortsConnected` is the right signal rather than
-    /// `health == .noAudioFromPi`: that case only arises once a DAW has the
-    /// device open (`driverStatus == STARTED`). The commonest shape of this
-    /// bug is nobody having opened the device yet — the user turns the pedal
-    /// on, looks at the menu bar, and waits — which reads as `.piUnreachable`
-    /// or `.linkedIdle`. Keying on the port count covers every one of them.
-    ///
-    /// Not eligible when all six pi peer ports exist (`slavePortsPresent ==
-    /// 6`): the slave *is* there and merely unwired from us, so `pi-start`
-    /// would be a no-op against a running unit. That shape is a routing
-    /// change, and the fix is the menu's Reset Audio Connections.
+    /// Keyed on the ports that exist, not on `health == .noAudioFromPi`: that
+    /// case only arises once a DAW has the device open, and the commonest shape
+    /// of this fault is that nobody has opened it yet. Not keyed on connections
+    /// either: if the ports exist the unit runs, and `pi-start` does nothing.
     private func eligible(_ state: StatusMonitor.State) -> Bool {
         switch state.health {
         case .stackDown, .protocolMismatch:
@@ -128,8 +121,7 @@ final class PiSlaveHealer {
         guard state.jackCondition != .waitingForNetwork else { return false }
         guard macHasEthernet() else { return false }
         guard state.piReachable else { return false }
-        guard state.snapshot.slavePortsPresent < ShmSnapshot.slavePortsFull else { return false }
-        return state.snapshot.slavePortsConnected == 0
+        return state.snapshot.slavePortsPresent == 0
     }
 
     /// netJACK2 needs wired on both ends, so a Mac with no ethernet cannot be

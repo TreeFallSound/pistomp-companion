@@ -6,17 +6,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 ### Changed
-- **Breaking:** the input channels of the pi-Stomp device are swapped. Inputs 1–2 are now Wet L / Wet R (the pi-Stomp output), and inputs 3–4 are Dry L / Dry R (the pi-Stomp input). A 2-channel application, such as Audacity, now records the processed signal. An existing DAW project that records inputs 3–4 as its wet track now records the dry guitar: move those tracks to inputs 1–2. The pi side is unchanged.
-- The channel names in the DAW are now Wet L, Wet R, Dry L, Dry R (before: In1, In2, ModOut1, ModOut2).
-- A manual `jack_disconnect` of a default connection now stays in place. Before, the daemon connected it again immediately. The default connections come back when the pi-Stomp connects again (replug, reboot) or when you select Reset Audio Connections.
-- The Companion no longer tries to restart the pi-Stomp's audio service while all of the pi-Stomp's ports are present. A restart could not change anything in that state.
-- Protocol 14. Install the whole package, so that the driver, the daemon and the app agree.
+- Inputs 1–2 are now Wet L / Wet R (the pedalboard output), and inputs 3–4 are Dry L / Dry R. A 2-channel application records the processed signal. Before: In1, In2 (dry), ModOut1, ModOut2 (wet).
+- A connection that you remove with `jack_disconnect` stays removed until the pi-Stomp connects again, or until you reset it.
 
 ### Added
-- **Routing** submenu in the Companion menu. It shows which pi-Stomp signal each channel pair carries, and marks a pair "changed" when its connections are not the default.
-- **Reset Audio Connections** in the Routing submenu. It puts the default connections back. It is available only when the connections are not the default. It does not restart the audio, so the DAW keeps the device.
-- `jackbridge-ctl rewire`: the same reset from a terminal.
-- `just shm` prints `wiringDeviation` and `slavePortsPresent`.
+- **Routing** submenu. It shows the signal on each channel pair and marks a pair "changed" when its connections are not the default. **Reset Audio Connections** puts them back without a restart, as does `jackbridge-ctl rewire`.
 
 ## [v0.0.1-testing] - 2026-09-05
 ### Added

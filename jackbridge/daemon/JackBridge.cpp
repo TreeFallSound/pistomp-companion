@@ -593,18 +593,9 @@ public:
         isVerbose = flag;
     }
 
-    // Auto-wire netmanager slave ports to our HAL bridge ports. Called once
-    // after activate() to pick up slaves that registered before us, again from
-    // the main loop when a slave port registers (netadapter reload, pi reboot,
-    // etc.), and after a SIGHUP reset. Never on a mere connection change: that
-    // would revert a connection the user removed on purpose. Idempotent:
-    // jack_connect returns EEXIST for already-connected pairs.
-    //
-    // The default map is kDefaultWiring, not ch->ch. The pi sends dry on
-    // from_slave_1/2 and wet on from_slave_3/4; the Mac puts wet first so a
-    // DAW's default stereo input (channels 1-2) records the processed signal.
-    // Policy per entry is "first match": the first *:<peer> jack_get_ports
-    // returns is the default peer.
+    // Connect our ports to the slave's, per kDefaultWiring. Runs after activate,
+    // when a slave port registers, and on a reset. Not on a connection change:
+    // that would revert what the user removed on purpose.
     void auto_wire() {
         const char** srcs = jack_get_ports(client, NULL, JACK_DEFAULT_AUDIO_TYPE, JackPortIsOutput);
         const char** dsts = jack_get_ports(client, NULL, JACK_DEFAULT_AUDIO_TYPE, JackPortIsInput);
@@ -782,8 +773,9 @@ public:
     }
 
 private:
-    // The default graph. The daemon is the only authority on it; the app
-    // only reads the deviation mask. Channel names match SA_Device.cpp.
+    // The default graph, defined only here. The pi sends dry on 1-2 and wet on
+    // 3-4. Wet goes first, so a 2-channel recording gets the processed sound.
+    // Channel names match SA_Device.cpp.
     struct DefaultWire {
         bool input;         // true: peer feeds audioIn[local]; false: audioOut[local] feeds peer
         int local;          // index into audioIn / audioOut
