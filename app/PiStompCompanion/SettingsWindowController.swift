@@ -106,6 +106,7 @@ final class SettingsWindowController: NSWindowController {
         cpuNetField.placeholderString = "Leave unchanged (e.g. 3)"
         cpuDspField.placeholderString = "Leave unchanged (e.g. 0-2)"
         nicRingField.placeholderString = "Leave unchanged (e.g. 128)"
+        netLatencyPopup.addItem(withTitle: ConfigStore.automatic)
         for frames in ConfigStore.netLatencyChoices { netLatencyPopup.addItem(withTitle: String(frames)) }
         for frames in ConfigStore.netRingChoices { netRingPopup.addItem(withTitle: String(frames)) }
         for value in ConfigStore.governorChoices { governorPopup.addItem(withTitle: ConfigStore.title(for: value)) }
@@ -286,7 +287,8 @@ final class SettingsWindowController: NSWindowController {
             jitterPopup.selectItem(withTitle: String(ConfigStore.defaultJitterFrames))
         }
 
-        select(netLatencyPopup, String(ConfigStore.int(values, "NetLatency", 4)))
+        let latency = ConfigStore.int(values, "NetLatency", 0)
+        select(netLatencyPopup, latency > 0 ? String(latency) : ConfigStore.automatic)
         select(netRingPopup, String(ConfigStore.int(values, "NetRing", 1024)))
         rtNapiField.stringValue = String(ConfigStore.int(values, "NetRtNapi", 72))
         rtIrqField.stringValue = String(ConfigStore.int(values, "NetRtIrq", 73))
@@ -302,8 +304,9 @@ final class SettingsWindowController: NSWindowController {
     // Select by title, falling back to the first item rather than leaving the
     // popup showing nothing when config.plist holds a value we don't offer.
     private func select(_ popup: NSPopUpButton, _ title: String) {
+        // Show a hand-edited value instead of replacing it on the next Apply.
+        if popup.item(withTitle: title) == nil { popup.addItem(withTitle: title) }
         popup.selectItem(withTitle: title)
-        if popup.selectedItem == nil { popup.selectItem(at: 0) }
     }
 
     private func updateTiming() {
@@ -366,16 +369,17 @@ final class SettingsWindowController: NSWindowController {
 
         // Pi tuning. Validate before the restart prompt: a bad value here is
         // worth catching now, not after the audio has stopped.
-        let netLatency = Int(netLatencyPopup.selectedItem?.title ?? "") ?? 4
+        let netLatency = Int(netLatencyPopup.selectedItem?.title ?? "")  // nil: automatic
         let netRing = Int(netRingPopup.selectedItem?.title ?? "") ?? 1024
         // The loop pair is coupled. The resampler drives ring occupancy toward
         // the midpoint, so cushion beyond it overruns — and it overruns on the
         // *pi*, while every Mac-side metric stays clean, which reads as "the
         // change did nothing" rather than as a new fault.
         let period = Int(ConfigStore.cachedTiming()?.period ?? "") ?? 64
-        guard netRing / 2 > netLatency * period else {
-            showStatus("Net ring \(netRing) is too small for latency \(netLatency) at period \(period): "
-                     + "half the ring (\(netRing / 2)) must exceed \(netLatency * period) frames.", error: true)
+        let cycles = netLatency ?? 1
+        guard netRing / 2 > cycles * period else {
+            showStatus("Net ring \(netRing) is too small for latency \(cycles) at period \(period): "
+                     + "half the ring (\(netRing / 2)) must exceed \(cycles * period) frames.", error: true)
             return
         }
         guard let rtNapi = ConfigStore.priority(rtNapiField.stringValue),
@@ -408,7 +412,7 @@ final class SettingsWindowController: NSWindowController {
             .first { $0.title == workgroupPopup.selectedItem?.title }?.key ?? ConfigStore.defaultWorkgroup
         next["JitterFrames"] = jitterPopup.selectedItem.flatMap { Int($0.title) }
             ?? ConfigStore.defaultJitterFrames
-        next["NetLatency"] = netLatency
+        next["NetLatency"] = netLatency.map { $0 as Any } ?? ""
         next["NetRing"] = netRing
         next["NetRtNapi"] = rtNapi
         next["NetRtIrq"] = rtIrq
@@ -454,7 +458,7 @@ private enum ConfigStore {
         // which is not the same as a default. Mirrors PI_CONFIG_KEYS in
         // jackbridge/tools/jackbridge-ctl and the JACKBRIDGE_* table in
         // jackbridge/pi/bin/jackbridge-napi-rt.
-        "NetLatency": 4,
+        "NetLatency": "",  // automatic
         "NetRing": 1024,
         "NetRtNapi": 72,
         "NetRtIrq": 73,
@@ -467,7 +471,8 @@ private enum ConfigStore {
         "NetNicOffload": "",
     ]
 
-    static let netLatencyChoices = [2, 3, 4, 5, 6, 8]
+    static let automatic = "Automatic"
+    static let netLatencyChoices = [2, 3, 4, 5, 6, 7, 8]
     static let netRingChoices = [512, 1024, 2048, 4096]
     static let governorChoices = ["", "performance", "schedutil", "ondemand", "powersave"]
     static let qdiscChoices = ["", "pfifo_fast", "fq_codel", "noqueue"]

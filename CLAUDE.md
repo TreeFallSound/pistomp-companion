@@ -381,7 +381,7 @@ a value that disappears when audio restarts is worse than no value.
 
 | config.plist key | Variable | Applies | Default |
 |------------------|----------|---------|---------|
-| `NetLatency` | `JACKBRIDGE_NET_LATENCY` | netadapter `-l`, cycles of loop cushion | 4 |
+| `NetLatency` | `JACKBRIDGE_NET_LATENCY` | netadapter `-l`, cycles of loop cushion | empty: automatic, `G/2/P - 1` (7 at P=64, 3 at P=128) |
 | `NetRing` | `JACKBRIDGE_NET_RING` | netadapter `-g`, slip-ring frames | 1024 |
 | `NetRtNapi` | `JACKBRIDGE_RT_NAPI` | `chrt -f` on `napi/$IFACE-*` | 72 |
 | `NetRtIrq` | `JACKBRIDGE_RT_IRQ` | `chrt -f` on the eth interrupt thread | 73 |
@@ -421,9 +421,10 @@ smallest pair that holds zero on both sides.
 The advertised latency follows the pair automatically (protocol 10): the
 daemon reads `NetLatency`/`NetRing` from `config.plist` and publishes them into
 shm, and the HAL computes `kAudioDevicePropertyLatency` from the published
-values. `JB_NET_LATENCY_CYCLES` and `JB_NETADAPTER_RING_FRAMES` in
+values. `jb_auto_net_latency_cycles()` and `JB_NETADAPTER_RING_FRAMES` in
 `jackbridge/shared/JackBridge.h` are now only the fallback for a region no
-daemon has attached to yet — keep them equal to the `config.plist` defaults.
+daemon has attached to yet. `jackbridge-pi-up` has a copy of the automatic
+formula: change both.
 `just shm` prints the published pair and the one-way figure they produce.
 
 Never name an internal shell function (`pi_service`, `bootstrap_agent`,

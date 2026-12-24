@@ -212,7 +212,7 @@ static_assert(std::atomic<uint64_t>::is_always_lock_free,
 // /etc/default/jackbridge before each pi service start, and the daemon
 // publishes them here so the HAL's latency model uses the live pair instead of
 // the compile-time constants. A zero means the daemon has not published yet —
-// readers fall back to JB_NET_LATENCY_CYCLES / JB_NETADAPTER_RING_FRAMES.
+// readers fall back to jb_auto_net_latency_cycles() / JB_NETADAPTER_RING_FRAMES.
 #define JB_OFF_NET_LATENCY_CYCLES    (0x1d8)
 #define JB_OFF_NET_RING_FRAMES       (0x1e0)
 
@@ -323,7 +323,7 @@ static_assert(std::atomic<uint64_t>::is_always_lock_free,
      T_alsa       pi ALSA capture (-n periods)       JB_ALSA_PERIODS_PI * P
      T_pj         pi jackd cycle                     P
      T_g          netadapter slip ring, steady state JB_NETADAPTER_RING_FRAMES / 2
-     T_l          netadapter -l cycles of cushion    JB_NET_LATENCY_CYCLES * P
+     T_l          netadapter -l cycles of cushion    L * P
      T_wire       UDP transit, direct cable          JB_WIRE_TRANSIT_MICROS * f_s
      T_nm         Mac netmanager cycle               P
      T_mj         Mac jackd cycle                    P
@@ -334,22 +334,20 @@ static_assert(std::atomic<uint64_t>::is_always_lock_free,
 
  P and f_s are discovered from the Pi at startup, so this must be evaluated at
  runtime — a compile-time constant would only be right at the reference config
- (P=64, f_s=48000, which yields 722).
+ (P=64, f_s=48000, which yields 1298).
 ******************************************************************************/
 // jackd -n on the pi (pistomp-arch jackdrc).
 #define JB_ALSA_PERIODS_PI          2
 // netadapter -l (cycles) and -g (frames). Both are passed explicitly by
 // jackbridge-pi-up's jack_load; neither is a netadapter default any more.
 //
-// These two are FALLBACKS ONLY, for a reader that has no published pair yet.
+// These are FALLBACKS ONLY, for a reader that has no published pair yet.
 // The live values are Mac-owned: NetLatency / NetRing in config.plist ->
 // jackbridge-ctl writes /etc/default/jackbridge -> jackbridge-pi-up passes
 // them to netadapter, and the daemon publishes the same pair into
 // JB_OFF_NET_LATENCY_CYCLES / JB_OFF_NET_RING_FRAMES. Keep these equal to the
 // config.plist defaults so a first boot with no published pair advertises the
-// number the link will actually cost. L=2 with G=512 was recorded as unstable
-// under mod-host load (2026-08-30); L=4 / G=1024 is the stable pair.
-#define JB_NET_LATENCY_CYCLES       4
+// number the link will actually cost.
 #define JB_NETADAPTER_RING_FRAMES   1024
 // Daemon write-ahead safety margin in frames. Reported via
 // kAudioDevicePropertySafetyOffset; the DAW adds it on top of the one-way
@@ -394,6 +392,16 @@ static inline bool jb_net_pair_is_plausible(uint64_t net_latency_cycles,
            net_ring_frames    >= 64 && net_ring_frames   <= 65536;
 }
 
+// The -l used when NetLatency is empty: the most cycles that keep L*P below the
+// ring midpoint. Late packets are late by a time, not by cycles, and with G=1024
+// this rides out about the same 10 ms at every period. jackbridge-pi-up has the
+// same formula. On a busy Mac at P=64, L=4 gave 69 s with dropouts in 15 min and
+// L=7 gave 2 s (2026-12-24).
+static inline uint64_t jb_auto_net_latency_cycles(uint64_t period_frames, uint64_t net_ring_frames) {
+    const uint64_t cycles = period_frames ? net_ring_frames / 2 / period_frames : 0;
+    return cycles <= 2 ? 1 : cycles > 31 ? 30 : cycles - 1;
+}
+
 // One-way leg in frames: pi ADC -> Mac HAL, or Mac HAL -> pi DAC. The two
 // directions are symmetric (each carries exactly one codec pass), so the
 // monitoring round trip is 2x this.
@@ -410,8 +418,8 @@ static inline uint32_t jb_one_way_latency_frames(uint64_t period_frames, uint64_
         sample_rate   = JB_REFERENCE_SAMPLE_RATE;
     }
     if (!jb_net_pair_is_plausible(net_latency_cycles, net_ring_frames)) {
-        net_latency_cycles = JB_NET_LATENCY_CYCLES;
         net_ring_frames    = JB_NETADAPTER_RING_FRAMES;
+        net_latency_cycles = jb_auto_net_latency_cycles(period_frames, net_ring_frames);
     }
     // T_alsa + T_pj + T_l + T_nm + T_mj, all integer multiples of the period.
     const uint64_t period_terms =
@@ -426,8 +434,7 @@ static inline uint32_t jb_one_way_latency_frames(uint64_t period_frames, uint64_
 }
 
 static inline uint32_t jb_one_way_latency_frames(uint64_t period_frames, uint64_t sample_rate) {
-    return jb_one_way_latency_frames(period_frames, sample_rate,
-                                     JB_NET_LATENCY_CYCLES, JB_NETADAPTER_RING_FRAMES);
+    return jb_one_way_latency_frames(period_frames, sample_rate, 0, 0);
 }
 
 // Monitoring trip: pi ADC -> Mac -> pi DAC. What a guitarist monitoring

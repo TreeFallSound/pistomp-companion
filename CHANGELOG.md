@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - The pedalboard output comes first. Inputs 1–2 are now ModOut1, ModOut2, and inputs 3–4 are In1, In2 (dry). Before, it was the other way round. A 2-channel application now records the processed signal.
 - A connection that you remove with `jack_disconnect` stays removed until the pi-Stomp connects again, or until you reset it.
 
+- **Net latency** is automatic by default: 7 at the pedal's usual buffer size of 64, up from 4, and 3 at 128. A busy Mac causes far fewer dropouts. At 64 it adds about 8 ms when you monitor through the DAW. An existing setting stays; choose **Automatic** in **Settings… → Pi tuning** to use it.
+
 ### Added
 - **Routing** submenu. It shows the signal on each channel pair and marks a pair "changed" when its connections are not the default. **Reset Audio Connections** puts them back without a restart, as does `jackbridge-ctl rewire`.
 
