@@ -262,14 +262,15 @@ final class StatusMonitor {
 
         // Is audio actually coming back from the pi right now? Three
         // independent signals, all of which must agree:
-        //  - every slave port is connected to a live peer (drops to 0 the
-        //    instant jackd reaps a departed pi);
+        //  - all of the pi's ports exist, and at least one is connected to us.
+        //    Not all six: the user can remove a connection on purpose;
         //  - the shared fault mask is clear (bit 0 silence, bit 1 geometry);
         //  - netmanager is not stalling cycle after cycle (xrun rate sane).
         // The HAL heads — the old sole basis for "streaming" — say only that a
         // *DAW* is pulling the device. They are deliberately not in this list.
         let piAudioLive =
-            snap.slavePortsConnected >= ShmSnapshot.slavePortsFull &&
+            snap.slavePortsPresent >= ShmSnapshot.slavePortsFull &&
+            snap.slavePortsConnected > 0 &&
             (snap.driverFault & (ShmSnapshot.faultDeviceNotAlive |
                                  ShmSnapshot.faultBadRingGeometry)) == 0 &&
             !xrunsPathological
@@ -328,6 +329,10 @@ final class StatusMonitor {
         case .protocolMismatch(let v):
             return "Reinstall required — shm protocol \(v) ≠ \(ShmSnapshot.expectedProtocolVersion)"
         case .noAudioFromPi:
+            if state.snapshot.slavePortsPresent >= ShmSnapshot.slavePortsFull,
+               state.snapshot.slavePortsConnected == 0 {
+                return "Audio connections removed — select Routing → Reset Audio Connections"
+            }
             let secs = Int(Date().timeIntervalSince(state.healthSince))
             if secs < 8 {
                 // Could still be startup or a brief reload — say what's happening.

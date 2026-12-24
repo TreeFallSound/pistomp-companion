@@ -297,6 +297,8 @@ public:
         // connection so the app can tell "streaming" from "feeding the DAW
         // silence against a corpse".
         jack_set_port_connect_callback(client, _port_connect_callback, this);
+        // The only notification that comes after a departed slave's ports are gone
+        jack_set_client_registration_callback(client, _client_registration_callback, this);
 
         lastTraceFrame = 0;
 
@@ -721,6 +723,11 @@ public:
         (void)a; (void)b; (void)connect;
         // Recount only. Never rewire here: auto_wire would put back a default
         // connection that the user removed on purpose.
+        ((JackBridge*)arg)->mark_health_dirty();
+    }
+
+    static void _client_registration_callback(const char* name, int registered, void* arg) {
+        (void)name; (void)registered;
         ((JackBridge*)arg)->mark_health_dirty();
     }
 

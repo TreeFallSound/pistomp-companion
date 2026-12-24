@@ -89,11 +89,9 @@ done < <(JACK_PROMISCUOUS_SERVER=jack JACK_NO_START_SERVER=1 jack_lsp -l 2>/dev/
          awk '/^netadapter(-[0-9]+)?:/ { sub(/:.*/, ""); print }' | sort -u)
 [ "$stale" -eq 0 ] && log "no stale netadapter clients" || true
 
-# (The old "sleep 3" here — waiting for the Mac's netmanager to reap the
-# stale master before re-announcing — was removed with the fork's fix 3
-# (name-based dedupe in InitMaster). A fresh SLAVE_AVAILABLE now reaps the
-# still-present same-name master instead of minting pistomp-01, so we can
-# re-load immediately. See NETJACK-REAPING.md in the jack2 fork.)
+# No wait is necessary before the re-load. The Mac ignores announces while the
+# old master lives, and removes it when its socket fails or times out (2 s).
+# netadapter announces every second until then.
 
 # netadapter port labels are slave-local (see pi-stomp.md:77):
 #   playback_* = TO master  (audio we send to the Mac)  → -P
