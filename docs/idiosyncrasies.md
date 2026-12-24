@@ -225,6 +225,14 @@ announcing once a second into a Mac with no ARP entry for it for 64 s. The
 listener now compares the packet against the live ARP table, and each
 generation reaps the previous one's orphaned subshell and `tcpdump`.
 
+It must also leave a correct entry alone. `arp -S` deletes the entry before it
+writes the new one, and the write fails while macOS has no route for the
+interface. That lasts 60 s after a replug when the wired service has a manual
+address and a router that does not answer. Two defects removed good entries:
+each generation flushed our own pin, and `arp` prints `08` as `8`, so the
+comparison with `tcpdump` never matched some MACs. Measured 2026-12-24: the pi
+answered 0.4 s after link-up, then was unreachable from 5 s to 61 s.
+
 ### The floor is RFC 3927, not JackBridge
 After the above, a replug costs 4–9 s of IPv4 link-local address probing (three
 ARP probes 1–2 s apart plus two announcements) before en7 has a usable address,
