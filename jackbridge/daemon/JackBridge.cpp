@@ -782,12 +782,12 @@ private:
         const char* peer;   // peer port short name
     };
     static constexpr DefaultWire kDefaultWiring[6] = {
-        { true,  0, "from_slave_3" },   // input_1  Wet L
-        { true,  1, "from_slave_4" },   // input_2  Wet R
-        { true,  2, "from_slave_1" },   // input_3  Dry L
-        { true,  3, "from_slave_2" },   // input_4  Dry R
-        { false, 0, "to_slave_1"   },   // output_1 Out L
-        { false, 1, "to_slave_2"   },   // output_2 Out R
+        { true,  0, "from_slave_3" },   // input_1  ModOut1
+        { true,  1, "from_slave_4" },   // input_2  ModOut2
+        { true,  2, "from_slave_1" },   // input_3  In1
+        { true,  3, "from_slave_2" },   // input_4  In2
+        { false, 0, "to_slave_1"   },   // output_1 Out1
+        { false, 1, "to_slave_2"   },   // output_2 Out2
     };
 
     jack_port_t* local_port(const DefaultWire& w) const {

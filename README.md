@@ -88,8 +88,8 @@ its own: the Mac sends the tuning values to the pi before each start.
 
 | Device input | DAW channel  | Source |
 |--------------|--------------|--------|
-| 1, 2         | Wet L, Wet R | The pi-Stomp output, after the pedalboard |
-| 3, 4         | Dry L, Dry R | The pi-Stomp input, before the pedalboard |
+| 1, 2         | ModOut1, ModOut2 | The pi-Stomp output, after the pedalboard |
+| 3, 4         | In1, In2 | The pi-Stomp input, before the pedalboard |
 
 | Device output | DAW channel | Destination |
 |---------------|-------------|-------------|

@@ -80,8 +80,8 @@ The Mac side wires *its* half of the graph automatically — JackBridge's daemon
 
 | Pi sends | Master port | JackBridge port | Mac input channel |
 |---|---|---|---|
-| wet (mod-host out) | `pistomp:from_slave_3` / `_4` | `input_1` / `input_2` | 1–2 **Wet L / Wet R** |
-| dry (`system:capture`) | `pistomp:from_slave_1` / `_2` | `input_3` / `input_4` | 3–4 **Dry L / Dry R** |
+| wet (mod-host out) | `pistomp:from_slave_3` / `_4` | `input_1` / `input_2` | 1–2 **ModOut1 / ModOut2** |
+| dry (`system:capture`) | `pistomp:from_slave_1` / `_2` | `input_3` / `input_4` | 3–4 **In1 / In2** |
 | — | `pistomp:to_slave_1` / `_2` | from `output_1` / `output_2` | outputs 1–2 |
 
 The pi side is unchanged — it still sends dry on its channels 1/2 and wet on 3/4 (`jackbridge-pi-up`). The swap to wet-first happens only in the Mac daemon's wiring, so a DAW's default stereo input records the processed signal.

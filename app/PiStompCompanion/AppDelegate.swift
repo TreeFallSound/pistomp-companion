@@ -415,9 +415,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return i
     }
 
-    private static let routingWetTitle = "Inputs 1–2: Wet (pi-Stomp output)"
-    private static let routingDryTitle = "Inputs 3–4: Dry (pi-Stomp input)"
-    private static let routingOutTitle = "Outputs 1–2: to pi-Stomp"
+    private static let routingWetTitle = "Inputs 1–2: ModOut1, ModOut2 (after the pedalboard)"
+    private static let routingDryTitle = "Inputs 3–4: In1, In2 (before the pedalboard)"
+    private static let routingOutTitle = "Outputs 1–2: Out1, Out2"
 
     /// Rebuilds the Routing lines from `lastState`. Called when the menu
     /// opens and on every published state, so an open menu tracks the graph.
