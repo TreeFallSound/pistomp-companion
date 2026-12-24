@@ -72,7 +72,7 @@ which is why the advertised figure is computed at runtime rather than baked in.
 | T_alsa | ALSA capture       | `period_size × nperiods` on the pi ALSA backend (`-p × -n`) | N_pi · P | 128 | 2.67 |
 | T_pj   | Pi jackd cycle     | One JACK period on the pi | P | 64 | 1.33 |
 | T_g    | netadapter ring    | Slip-ring steady-state fill, `G/2` (see the note below) | G/2 | 512 | 10.67 |
-| T_l    | netadapter cycles  | Network latency in cycles (`-l N` → N · P). **Deployed default = 7 cycles, max 30** (verified on-device via `Network latency : N cycles` log). | L · P | 448 | 9.33 |
+| T_l    | netadapter cycles  | Network latency in cycles (`-l N` → N · P). **Automatic by default: `G/2/P - 1`, so 7 at P=64 and 3 at P=128. Max 30** (verified on-device via `Network latency : N cycles` log). | L · P | 448 | 9.33 |
 | T_wire | UDP transit        | LAN one-way, direct cable. Dominated by NIC + switch fabric; ~0.35 ms on a direct cable, ~0.5–1 ms through one consumer switch (the model assumes direct cable). | 354 µs · f_s | 17 | ~0.35 |
 | T_nm   | Mac netmanager     | One netjack cycle on the master side (≈ P_mac) | P | 64 | 1.33 |
 | T_mj   | Mac jackd cycle    | One JACK period on the Mac (equal to P_pi) | P | 64 | 1.33 |
@@ -375,7 +375,7 @@ Pi CPU helps the netadapter cycle hit its budget under mod-host load.
 All Σ figures are **monitoring trip** (pi ADC → Mac → pi DAC) = 2 × one-way.
 
 **Current runtime behavior (P=64, f_s=48000):**
-- L=7 (`JACKBRIDGE_NET_LATENCY=7`), G=1024 (`JACKBRIDGE_NET_RING=1024`), J=128 (`JitterFrames` in `~/Library/Application Support/JackBridge/config.plist`, lowered from 320 on 2026-08-30)
+- L=7 (automatic at P=64), G=1024 (`JACKBRIDGE_NET_RING=1024`), J=128 (`JitterFrames` in `~/Library/Application Support/JackBridge/config.plist`, lowered from 320 on 2026-08-30)
 - One-way latency advertised by HAL = `jb_one_way_latency_frames()` = 1298 frames = 27.0 ms
 - SafetyOffset = J = 128 frames = 2.67 ms
 - DAW total one-way = 1298 + 128 = **1426 frames = 29.7 ms**
@@ -393,14 +393,14 @@ just logs   # daemon: "latency model: period=… f_s=… -> one-way=… monitori
             # driver: "health … leadJitter=… daemonXruns=…"
 ```
 
-Reference values from the model (L=7, G=1024, J=128 — the live default),
-for orientation. L=7 needs G=2048 at P=128:
+Reference values from the model (automatic L, G=1024, J=128 — the live default),
+for orientation:
 
-| P | f_s | one-way (excl J) | + J=128 | monitoring trip |
-|---|-----|-----------------|---------|-----------------|
-| 64 | 48000 | 1298 | 1426 | **2852 (59.4 ms)** |
-| 128 (G=2048) | 48000 | 2578 | 2706 | 5412 (112.8 ms) |
-| 64 | 44100 | 1297 | 1425 | 2850 (64.6 ms) |
+| P (L) | f_s | one-way (excl J) | + J=128 | monitoring trip |
+|-------|-----|-----------------|---------|-----------------|
+| 64 (7) | 48000 | 1298 | 1426 | **2852 (59.4 ms)** |
+| 128 (3) | 48000 | 1554 | 1682 | 3364 (70.1 ms) |
+| 64 (7) | 44100 | 1297 | 1425 | 2850 (64.6 ms) |
 
 **Diagnose where latency lives in YOUR setup:**
 - Send a known transient (handclap, click track) from DAW to pi headphones, record back.

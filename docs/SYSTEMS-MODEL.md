@@ -377,7 +377,9 @@ The coupling constraint is `G/2 > L * P`:
 | **7** | **1024** | 448 | 512 | **yes, deployed** | **9.33 ms** |
 
 The documented failure of `-l 6 -g 512` is a failure of the *pair*, not of
-`L` = 6. At `P` = 128, `L` = 7 needs `G` = 2048.
+`L` = 6. By default `L` is automatic: the most cycles below `G/2`, so 7 at
+`P` = 64 and 3 at `P` = 128. Both ride out a packet about 10.7 ms late, which
+is `L * P` plus the period the graph has to finish in.
 
 ### 5.4 B4 — the slip ring against jitter
 
