@@ -1630,6 +1630,9 @@ void	SA_Device::GetZeroTimeStamp(Float64& outSampleTime, UInt64& outHostTime, UI
                                       std::memory_order_release);
             JB_LOG_INFO(jb_log_driver(),
                 "daemon heartbeat resumed - ending silence");
+            // A restarted daemon can bring new timing. Dispatch allocates, but
+            // this is once per restart, after a gap in the audio anyway.
+            _RequestTimingChangeIfNeeded();
         }
     } else if (mDaemonLive.load(std::memory_order_acquire) &&
                mRingBufferFrameSize > 0 &&
@@ -1934,10 +1937,9 @@ CFStringRef	SA_Device::HW_CopyDeviceUID()
 }
 
 
-// Fallback only, for a region the daemon has not published to yet. The live
-// value comes from shm — see _RefreshSafetyOffset.
-static constexpr UInt32 kDefaultJitterFrames = 0;
 static constexpr UInt32 kMaxJitterFrames = 2048;
+// PerformConfigChange action. Any other action is a sample rate.
+static constexpr UInt64 kConfigChangeTiming = 1;
 
 // The one-way latency leg is computed at runtime from the JACK period and
 // sample rate the daemon discovered from the Pi — see jb_one_way_latency_frames
@@ -1980,52 +1982,45 @@ bool	SA_Device::_RefreshDeviceNameFromShm()
 	return true;
 }
 
-// Adopt the daemon's JitterFrames as SafetyOffset. Returns true when it moved,
-// so the caller knows whether the host needs telling.
-bool	SA_Device::_RefreshSafetyOffset()
+// Until the daemon publishes, both of these return the defaults it would use.
+UInt32	SA_Device::_PublishedLatency() const
 {
-    UInt32 published = (UInt32)shmJitterFrames->load(std::memory_order_acquire);
-    if (published > kMaxJitterFrames) published = kDefaultJitterFrames;
-    if (published == mSafetyOffsetFrames) return false;
-    JB_LOG_INFO(jb_log_driver(), "safetyOffset %u -> %u frames",
-        (unsigned)mSafetyOffsetFrames, (unsigned)published);
-    mSafetyOffsetFrames = published;
-    return true;
+    return jb_one_way_latency_frames(shmJackPeriodFrames->load(std::memory_order_acquire),
+                                     shmJackSampleRate->load(std::memory_order_acquire),
+                                     shmNetLatencyCycles->load(std::memory_order_acquire),
+                                     shmNetRingFrames->load(std::memory_order_acquire));
 }
 
-bool	SA_Device::_UpdateAdvertisedLatency()
+UInt32	SA_Device::_PublishedSafetyOffset() const
 {
-    const uint64_t period = shmJackPeriodFrames->load(std::memory_order_relaxed);
-    const uint64_t rate   = shmJackSampleRate->load(std::memory_order_acquire);
-    // The netadapter pair the pi is running, published by the daemon from
-    // config.plist. Zero means no daemon has attached to this region yet, and
-    // jb_one_way_latency_frames falls back to the compile-time constants — a
-    // new driver against an old daemon still advertises a sensible number.
-    const uint64_t netL   = shmNetLatencyCycles->load(std::memory_order_relaxed);
-    const uint64_t netG   = shmNetRingFrames->load(std::memory_order_acquire);
-    const bool     known  = jb_timing_is_plausible(period, rate);
-    const UInt32   oneWay = jb_one_way_latency_frames(period, rate, netL, netG);
-
-    if (oneWay == mReportedLatencyInput && oneWay == mReportedLatencyOutput) {
-        return false;
+    if (!jb_timing_is_plausible(shmJackPeriodFrames->load(std::memory_order_acquire),
+                                shmJackSampleRate->load(std::memory_order_acquire))) {
+        return JB_JITTER_FRAMES;
     }
+    const uint64_t frames = shmJitterFrames->load(std::memory_order_acquire);
+    return frames <= kMaxJitterFrames ? (UInt32)frames : JB_JITTER_FRAMES;
+}
 
-    if (known) {
-        JB_LOG_INFO(jb_log_driver(),
-            "latency: period=%llu f_s=%llu L=%llu G=%llu -> %u frames per scope (monitoring trip %u)",
-            (unsigned long long)period, (unsigned long long)rate,
-            (unsigned long long)netL, (unsigned long long)netG,
-            (unsigned)oneWay, (unsigned)(2 * oneWay));
-    } else {
-        JB_LOG_INFO(jb_log_driver(),
-            "latency: daemon has not published JACK timing yet - advertising the "
-            "reference config (%u frames per scope). Refreshed at StartIO.",
-            (unsigned)oneWay);
+void	SA_Device::_AdoptPublishedTiming()
+{
+    mReportedLatencyInput = mReportedLatencyOutput = _PublishedLatency();
+    mSafetyOffsetFrames = _PublishedSafetyOffset();
+    JB_LOG_INFO(jb_log_driver(), "latency=%u safetyOffset=%u frames per scope",
+        (unsigned)mReportedLatencyInput, (unsigned)mSafetyOffsetFrames);
+}
+
+// CoreAudio only accepts a new latency or safety offset from
+// PerformConfigChange, with IO stopped. A property notification is not enough.
+void	SA_Device::_RequestTimingChangeIfNeeded()
+{
+    if (_PublishedLatency() == mReportedLatencyInput &&
+        _PublishedSafetyOffset() == mSafetyOffsetFrames) {
+        return;
     }
-
-    mReportedLatencyInput  = oneWay;
-    mReportedLatencyOutput = oneWay;
-    return true;
+    AudioObjectID theDeviceObjectID = GetObjectID();
+    CADispatchQueue::GetGlobalSerialQueue().Dispatch(false, ^{
+        SA_PlugIn::Host_RequestDeviceConfigurationChange(theDeviceObjectID, kConfigChangeTiming, NULL);
+    });
 }
 
 void	SA_Device::_HW_Open()
@@ -2067,15 +2062,8 @@ void	SA_Device::_HW_Open()
     // local default; a host may select another value through
     // kAudioDevicePropertyBufferFrameSize. The daemon continues to run at P.
 
-    // Advertised latency = the one-way leg for the Pi's discovered timing.
-    // JitterFrames is surfaced separately via kAudioDevicePropertySafetyOffset
-    // because the DAW sums Latency + SafetyOffset, so adding jitter here would
-    // double-count it. See docs/LATENCY-MODEL.md. The daemon may not have
-    // published its timing yet at open time, so StartIO refreshes this.
-    mReportedLatencyInput  = 0;
-    mReportedLatencyOutput = 0;
-    _UpdateAdvertisedLatency();
-    _RefreshSafetyOffset();
+    // Nothing is published yet on a fresh region. StartIO checks again.
+    _AdoptPublishedTiming();
     // Device display name, published by the daemon at attach. Copy it out of
     // shm into a retained CFString — the shm region can be torn down and
     // recreated by a daemon restart while we hold the name.
@@ -2124,27 +2112,7 @@ kern_return_t	SA_Device::_HW_StartIO()
     shmDriverFault->fetch_and(~(uint64_t)JB_FAULT_DEVICE_NOT_ALIVE,
                               std::memory_order_release);
 
-    // The Pi's period and sample rate are discovered at startup and can change
-    // across a daemon restart, so re-derive the advertised latency here rather
-    // than trusting whatever _HW_Open saw. StartIO is not the IO thread, so
-    // notifying the host is allowed.
-    if (_UpdateAdvertisedLatency()) {
-        AudioObjectPropertyAddress addrs[2] = {
-            { kAudioDevicePropertyLatency, kAudioObjectPropertyScopeInput,  kAudioObjectPropertyElementMain },
-            { kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain }
-        };
-        SA_PlugIn::Host_PropertiesChanged(GetObjectID(), 2, addrs);
-    }
-
-    // The daemon may have attached after _HW_Open, or come back with a new
-    // JitterFrames. Same reasoning as the latency refresh above.
-    if (_RefreshSafetyOffset()) {
-        AudioObjectPropertyAddress addrs[2] = {
-            { kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeInput,  kAudioObjectPropertyElementMain },
-            { kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain }
-        };
-        SA_PlugIn::Host_PropertiesChanged(GetObjectID(), 2, addrs);
-    }
+    _RequestTimingChangeIfNeeded();
     return 0;
 }
 
@@ -2173,7 +2141,14 @@ void	SA_Device::PerformConfigChange(UInt64 inChangeAction, void* inChangeInfo)
 {
 	#pragma unused(inChangeInfo)
 
-	//	this device only supports chagning the sample rate, which is stored in inChangeAction
+	if(inChangeAction == kConfigChangeTiming)
+	{
+		CAMutex::Locker theStateLocker(mStateMutex);
+		_AdoptPublishedTiming();
+		return;
+	}
+
+	//	otherwise inChangeAction is the new sample rate
 	UInt64 theNewSampleRate = inChangeAction;
 
 	//	make sure we support the new sample rate

@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Added
 - **Routing** submenu. It shows the signal on each channel pair and marks a pair "changed" when its connections are not the default. **Reset Audio Connections** puts them back without a restart, as does `jackbridge-ctl rewire`.
 
+### Fixed
+- The DAW gets the right latency after you change **Pi tuning**, so new takes line up with existing tracks. The Mac also left out the safety offset (128 frames each way).
+
 ## [v0.0.1-testing] - 2026-09-05
 ### Added
 - First testing pre-release of PiStomp Companion: the menu-bar app, the JackBridge HAL driver and daemon, and the pi-Stomp debs (requires pi-Stomp v3.3.1 or later).

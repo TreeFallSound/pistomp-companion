@@ -100,10 +100,12 @@ This is implemented once, in `jb_one_way_latency_frames()`
 (`jackbridge/shared/JackBridge.h`), and used by both the daemon's startup log
 and the HAL. The daemon publishes its discovered period and sample rate into
 shm (`JB_OFF_JACK_PERIOD_FRAMES`, `JB_OFF_JACK_SAMPLE_RATE`); the HAL reads
-them in `_HW_Open` and again in `_HW_StartIO`, recomputes, and fires a
-`kAudioDevicePropertyLatency` change notification if the value moved
-(`SA_Device::_UpdateAdvertisedLatency`). If the daemon has not published yet,
-the HAL advertises the reference config and corrects itself at StartIO.
+them at device open, at StartIO, and when a restarted daemon's heartbeat
+resumes. If the value moved, the HAL calls `RequestDeviceConfigurationChange`
+and adopts it in `PerformConfigChange`. CoreAudio requires that for latency and
+safety offset; after a plain property notification it kept serving the old
+safety offset. If the daemon has not published yet, the HAL advertises the
+reference config.
 
 ### How it reaches the DAW
 
@@ -114,7 +116,7 @@ The HAL splits the advertised latency across two CoreAudio properties:
   one-way, so the DAW summing them gives the correct round trip.
 - `kAudioDevicePropertySafetyOffset` = `JitterFrames` (config-driven, live
   J=128; the HAL adopts the daemon's published value in
-  `_RefreshSafetyOffset`, `SA_Device.cpp:1965`). It is a real per-direction
+  `SA_Device::_AdoptPublishedTiming`). It is a real per-direction
   delay — the daemon holds each cursor one block ± this cushion clear of
   the HAL's head — and the DAW adds it on top of the one-way figure, so
   the model excludes it from `jb_one_way_latency_frames()` to avoid
@@ -169,7 +171,7 @@ these.
   loopback (pi DAC cabled back into pi ADC) traverses the chain twice.
 - **The advertised figure is not a build constant.** Five of the eight terms
   scale with P, so the HAL computes it from the Pi's discovered timing at
-  device open and at StartIO. See `jb_one_way_latency_frames()`.
+  runtime. See `jb_one_way_latency_frames()`.
 
 ---
 

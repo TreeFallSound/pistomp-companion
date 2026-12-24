@@ -186,9 +186,7 @@ the stream, on the scope, or on shm. The driver never sends a change
 notification for it.
 
 `kAudioDevicePropertyLatency` carries the whole figure instead
-(`SA_Device.cpp:803-813`), recomputed by `_UpdateAdvertisedLatency()`
-(`SA_Device.cpp:1976-2008`) and notified at StartIO
-(`SA_Device.cpp:2121-2127`).
+(`SA_Device::Device_GetPropertyData`), set by `_AdoptPublishedTiming()`.
 
 To make stream 1 differ, we would add: a per-stream latency member; a read of
 a new shm field; a `Host_PropertiesChanged` on `mInputStreamObjectID[1]`,
