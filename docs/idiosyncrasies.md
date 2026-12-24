@@ -10,8 +10,10 @@ daemon and HAL targets. The companion mirrors the read-only control offsets
 through its C/Swift reader; update it whenever the shared layout changes.
 
 ### `jackbridge/tools/rmshm.c` removes stale regions
-The utility unlinks `/JackBridge` and the legacy `/jackrouter` names. Use it
-when a dirty daemon exit leaves the old POSIX shm region behind.
+The utility unlinks `/JackBridge` and the legacy `/jackrouter` names. Do not run
+it alone. Only the driver creates the region, and only when coreaudiod loads it,
+so the daemon then has nothing to attach to. Use `jackbridge-ctl repair`, which
+removes the region and restarts the driver.
 
 ### Xcode projects own the Mac build
 The daemon and HAL build through
@@ -78,8 +80,8 @@ os_log-only, so every other status surface showed green. Read them with
 
 ### Protocol mismatch is intentional
 `JACKBRIDGE_PROTOCOL_VERSION` is published into fresh shm and both service
-processes refuse to attach when the observed version differs. Remove the shm
-region with `jackbridge/tools/rmshm` after installing incompatible binaries.
+processes refuse to attach when the observed version differs. Run
+`jackbridge-ctl repair` after installing incompatible binaries.
 
 ### JACK shutdown is surfaced
 The daemon marks its heartbeat/status appropriately and exits on JACK

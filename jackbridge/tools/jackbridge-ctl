@@ -332,6 +332,8 @@ cmd_pi_start() {
 # (which is also what `just reload` composes).
 cmd_repair() {
     echo "repair: bouncing coreaudiod + JackBridge agents"
+    # First: after the bounce it could remove the region the driver just made
+    /usr/bin/sudo "$SUPPORT/jb-rmshm" --force || true
     /usr/bin/sudo /usr/bin/killall coreaudiod || true
     /usr/bin/sudo /usr/bin/killall "Core Audio Driver (JackBridgePlugIn.driver)" || true
     /bin/sleep 2

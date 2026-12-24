@@ -90,7 +90,12 @@ fi
 # install's plug-in still holds the stale shm pinned; the new daemon then
 # crash-loops on the protocol-version handshake.
 if [ -x "$SUPPORT/jb-rmshm" ]; then
-    "$SUPPORT/jb-rmshm" 2>/dev/null || true
+    "$SUPPORT/jb-rmshm" --force 2>/dev/null || true
 fi
 /usr/bin/killall coreaudiod 2>/dev/null || true
+# The plug-in host outlives coreaudiod and keeps the removed region. coreaudiod
+# loads the new driver only when something lists the devices.
+/usr/bin/killall "Core Audio Driver (JackBridgePlugIn.driver)" 2>/dev/null || true
+/bin/sleep 2
+/usr/sbin/system_profiler SPAudioDataType >/dev/null 2>&1 || true
 exit 0

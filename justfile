@@ -248,14 +248,13 @@ unlink-shm:
     # Prefer the installed helper. Before the first pkg install there isn't
     # one, so build the local copy — into the build tree, not /tmp: this runs
     # under sudo, and a root-run binary in a world-writable directory is a
-    # handout. jb-rmshm always exits 0 (it ignores "no such shm"), so presence
-    # is the only condition worth testing.
+    # handout. --force: `restart` reloads the driver next.
     if [ -x "{{sys_support}}/jb-rmshm" ]; then
-        sudo "{{sys_support}}/jb-rmshm"
+        sudo "{{sys_support}}/jb-rmshm" --force
     else
         mkdir -p "{{engine_out}}"
         clang -O2 -o "{{engine_out}}/jb-rmshm" jackbridge/tools/rmshm.c
-        sudo "{{engine_out}}/jb-rmshm"
+        sudo "{{engine_out}}/jb-rmshm" --force
     fi
 
 # Show the CoreAudio device entry. Should read "pi-Stomp (<host>)".
