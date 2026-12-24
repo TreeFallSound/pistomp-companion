@@ -54,7 +54,7 @@ Mac.
    The `installer` command does not do the Gatekeeper check. To install with
    a double-click, first remove the quarantine attribute with
    `xattr -c ~/Downloads/*.pkg`.
-7. **Open PiStomp Companion.** The app starts the audio stack. The app has no
+7. **Open PiStomp Companion.** Select **Start JackBridge** in its menu. The app has no
    Dock icon and no window. Its icon is in the menu bar.
 8. **Send an ssh key to the pi.** At the first start, the app opens a Terminal
    window and runs `ssh-copy-id`. Type the pi password one time. The app then
@@ -80,8 +80,8 @@ The app has no Dock icon and no window. Find the pi-Stomp icon in the menu
 bar. The icon shows the connection state. The menu has start, stop, restart,
 Routing, SSH, Deploy, MOD-UI, and diagnostics.
 
-The app owns the service lifecycle. When you open the app, it starts the audio
-stack. When you quit the app, it stops the stack. The pi holds no settings of
+The app owns the service lifecycle. Select **Start JackBridge** to start the
+audio stack; to open the app is not sufficient. When you quit the app, it stops the stack. The pi holds no settings of
 its own: the Mac sends the tuning values to the pi before each start.
 
 ### Audio channels in your DAW
