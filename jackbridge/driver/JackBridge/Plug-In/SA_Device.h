@@ -142,11 +142,10 @@ public:
 	static CFStringRef			HW_CopyDeviceUID();
 	
 private:
-	// Recomputes mReportedLatency{Input,Output} from the JACK timing the
-	// daemon published in shm. Returns true if the value changed, so the
-	// caller can notify the host. Never call from the IO thread.
-	bool						_UpdateAdvertisedLatency();
-	bool						_RefreshSafetyOffset();
+	UInt32						_PublishedLatency() const;
+	UInt32						_PublishedSafetyOffset() const;
+	void						_AdoptPublishedTiming();
+	void						_RequestTimingChangeIfNeeded();
 	bool						_RefreshDeviceNameFromShm();
 	void						_HW_Open();
 	void						_HW_Close();
@@ -232,12 +231,8 @@ private:
     UInt32                   mHealthStarveBlocks{0};  // capture blocks read past the send cursor
     UInt64                   mHealthStarveFrames{0};  // frames in those blocks that were unwritten
 
-    // Reported one-way latency in frames, computed by
-    // _UpdateAdvertisedLatency() from the period and sample rate the daemon
-    // discovered from the Pi. Refreshed at _HW_Open and again at StartIO,
-    // because the Pi's timing is not known at build time. JitterFrames is
-    // advertised separately via kAudioDevicePropertySafetyOffset, so we do
-    // not add it here.
+    // What CoreAudio was last told. Written only by _AdoptPublishedTiming().
+    // SafetyOffset is reported separately, so it is not part of the latency.
     UInt32                   mReportedLatencyInput;
     UInt32                   mReportedLatencyOutput;
     // Display name cached in _HW_Open from the shm field the daemon published
@@ -248,7 +243,7 @@ private:
 
     // Fixed runtime safety margin; intentionally not user configurable.
     // Advertised via kAudioDevicePropertySafetyOffset. Adopted from the
-    // daemon's JitterFrames via shm (_RefreshSafetyOffset), not a constant.
+    // daemon's JitterFrames via shm (_PublishedSafetyOffset), not a constant.
     // Note the prior result before spending time here: sweeping it 0 -> 4096
     // changed the click rate not at all, and nearMiss stayed 0 across the
     // whole range (docs/JITTER.md:54). It is configurable so that experiment
