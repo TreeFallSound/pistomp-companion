@@ -20,6 +20,30 @@ PIN="$SUPPORT/jackbridge-pin-route"
 ROUTE_STATE=/var/run/jackbridge-route.iface
 SENTINEL=/var/run/jackbridge-ethernet.up
 
+# MAC of the complete ARP entry for address $1 on interface $2, if any.
+arp_entry() {
+    /usr/sbin/arp -an 2>/dev/null | /usr/bin/awk -v ip="($1)" -v ifc="$2" '
+        $2 == ip && $6 == ifc && $4 != "(incomplete)" { print $4; exit }'
+}
+
+# Pin address $2 to MAC $1 on interface $3. Leave a correct entry alone: arp -S
+# deletes it first, then fails while macOS has no route for the interface, which
+# can last 60 s after a replug.
+pin_pi() {
+    have=$(arp_entry "$2" "$3")
+    [ "$have" = "$1" ] && return 0
+    # A wrong entry can come with a host route of the same address
+    [ -n "$have" ] && /sbin/route -n delete -host "$2" >/dev/null 2>&1
+    err=$(/usr/sbin/arp -S "$2" "$1" ifscope "$3" 2>&1)
+    if [ "$(arp_entry "$2" "$3")" = "$1" ]; then
+        echo "jackbridge-route-watcher: pinned $2 at $1 to $3" >&2
+        pin_error=""
+    elif [ "$pin_error" != "$2 $err" ]; then
+        echo "jackbridge-route-watcher: cannot pin $2 to $3 yet: ${err:-no entry after arp -S}" >&2
+        pin_error="$2 $err"
+    fi
+}
+
 # Stop the listener of the previous generation. This script execs notifyutil
 # and thus cannot use a trap, and launchd starts a new generation on each
 # network change. Without this, each change adds one subshell and one tcpdump
@@ -42,12 +66,16 @@ if [ -n "$new_iface" ] && ! is_wifi_iface "$new_iface"; then
     # Wired or direct-cable interface found. Keep route maintenance here;
     # service start/stop belongs exclusively to the Companion GUI.
     touch "$SENTINEL"
-    # Flush stale link-local ARP entries before a GUI-started jackd resolves
-    # the configured Pi hostname.
-    for stale in $(/usr/sbin/arp -an 2>/dev/null | \
-                   awk '/169\.254\./ { gsub(/[()]/, "", $2); print $2 }'); do
-        /usr/sbin/arp -d "$stale" 2>/dev/null || true
-    done
+    # Flush link-local ARP entries before a GUI-started jackd resolves the pi,
+    # but keep the permanent ones on the wired interface: they are our pins,
+    # and the listener corrects them if the pi's MAC changes.
+    /usr/sbin/arp -an 2>/dev/null | \
+        /usr/bin/awk -v ifc="$new_iface" '
+            $2 ~ /^\(169\.254\./ && !($6 == ifc && / permanent/) {
+                gsub(/[()]/, "", $2); print $2, $6 }' | \
+        while read -r stale stale_if; do
+            /usr/sbin/arp -d "$stale" ifscope "$stale_if" 2>/dev/null || true
+        done
     echo "jackbridge-route-watcher: ethernet up on $new_iface — route pinned; JACK remains GUI-owned" >&2
 
         # Background: listen for the pi's netJACK2 discovery packets (UDP to
@@ -76,17 +104,10 @@ if [ -n "$new_iface" ] && ! is_wifi_iface "$new_iface"; then
         # On a host whose whole job is low-latency audio, that churn comes
         # straight out of the jitter budget.
         #
-        # Act only when the ARP table disagrees with the packet. This keeps
-        # the announce rate (1/s) off the routing code, and it also repairs
-        # the entry after a flush.
-        #
-        # Do not remember the last address instead. A later generation of this
-        # watcher flushes every 169.254 entry, including this pin, while this
-        # listener continues to run. A listener that remembers the address
-        # then skips every packet and never writes the entry again. The pi
-        # announced once a second into a Mac with no ARP entry for 64 s,
-        # measured 2026-08-29.
+        # Compare each packet with the ARP table, not with the last address
+        # pinned: a flush can remove the entry while this listener runs.
         (
+            pin_error=""
             while :; do
                 # -e so we get the Ethernet source alongside the IP: the
                 # discovery frame is the one place the pi's true MAC is
@@ -99,15 +120,14 @@ if [ -n "$new_iface" ] && ! is_wifi_iface "$new_iface"; then
                             # IP is two tokens left of the dst ($(i-1) is ">").
                             if($2 !~ /^([0-9a-f]{1,2}:){5}[0-9a-f]{1,2}$/) next
                             split($(i-2),a,".")
+                            # arp prints 08 as 8
+                            gsub(/^0/,"",$2); gsub(/:0/,":",$2)
                             print $2" "a[1]"."a[2]"."a[3]"."a[4]
                             fflush()
                             next
                         }
                 }' | while read pi_mac pi_ip; do
                     [ -n "$pi_ip" ] && [ -n "$pi_mac" ] || continue
-                    have=$(/usr/sbin/arp -n "$pi_ip" 2>/dev/null | \
-                           /usr/bin/awk -v ifc="$new_iface" '$0 ~ ("on " ifc " ") { print $4; exit }')
-                    [ "$have" = "$pi_mac" ] && continue
                     # Pin the pi's real MAC as an interface-scoped static
                     # ARP entry. The wifi router can still proxy-ARP a
                     # reply, but we never ask — and never believe it.
@@ -121,9 +141,7 @@ if [ -n "$new_iface" ] && ! is_wifi_iface "$new_iface"; then
                     # our own NIC. Discovery (multicast, no ARP) still
                     # worked, so netmanager heard the pi and then died in
                     # the unicast handshake with "Slave doesn't respond".
-                    /sbin/route -n delete -host "$pi_ip" >/dev/null 2>&1 || true
-                    /usr/sbin/arp -S "$pi_ip" "$pi_mac" ifscope "$new_iface" >/dev/null 2>&1 || true
-                    echo "jackbridge-route-watcher: pinned $pi_ip at $pi_mac to $new_iface" >&2
+                    pin_pi "$pi_mac" "$pi_ip" "$new_iface"
                 done
                 # Only reached if tcpdump exits (interface down, BPF error).
                 # A network change restarts the whole watcher via launchd;
