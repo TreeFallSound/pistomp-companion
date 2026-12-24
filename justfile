@@ -108,6 +108,10 @@ protocol-check:
     fi
     echo "protocol-check: both sides agree on protocol $hdr"
 
+# Test that the pi xrun watcher reads both jack2 log formats.
+test-watcher:
+    python3 "{{justfile_directory()}}/jackbridge/pi/xrun_watcher_test.py"
+
 # Unit test the ring-projector math (cursor, target, error, resync window).
 # Pure C++, no JACK, no shm, no Xcode — runs anywhere the daemon compiles.
 test-projector:
