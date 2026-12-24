@@ -162,4 +162,4 @@ libraries by default.
 - **"JackBridge doesn't appear in Audio MIDI Setup"** — codesigning issue or non-arm64 build. Check `log show --predicate 'subsystem == "com.apple.audio.coreaudiod"' --last 10m` for rejection reasons.
 - **"DAW sees JackBridge but no audio"** — daemon not running, or daemon running but jackd not. `jackbridge-ctl status`.
 - **"Clicks/dropouts"** — in order of likelihood: Mac jackd priority, Mac on Wi-Fi, or Pi-side buffer size. See the Companion diagnostics dump.
-- **"Stale shm region"** — run `jackbridge/tools/rmshm`, then restart the services.
+- **"Stale shm region"** — run `jackbridge-ctl repair`.

@@ -18,29 +18,10 @@ if [ -z "$PKG" ]; then
     exit 1
 fi
 
-SUPPORT="/Library/Application Support/JackBridge"
-
 echo "==> installing $(basename "$PKG")"
 sudo installer -pkg "$PKG" -target /
 
 echo "==> installer leaves GUI LaunchAgents stopped"
-
-echo "==> bouncing coreaudiod (releases HAL's shm mapping)"
-sudo killall coreaudiod 2>/dev/null || true
-
-echo "==> unlinking shm regions"
-# Prefer the installed binary if present (next pkg bump ships it); fall back
-# to a libc ctypes one-liner so this still works on the current install.
-if [ -x "$SUPPORT/jb-rmshm" ]; then
-    "$SUPPORT/jb-rmshm"
-else
-    python3 - <<'PY'
-import ctypes
-libc = ctypes.CDLL("libc.dylib")
-for name in (b"/JackBridge", b"/jackrouter", b"/jackrouter2"):
-    libc.shm_unlink(name)
-PY
-fi
 
 echo "==> leaving LaunchAgents stopped; launch the Companion to start JACK"
 
