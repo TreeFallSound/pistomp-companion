@@ -14,6 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Test the pi xrun watcher
+        run: python3 jackbridge/pi/xrun_watcher_test.py
+
       - name: Install JACK2
         run: |
           brew update
