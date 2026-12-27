@@ -72,7 +72,7 @@ which is why the advertised figure is computed at runtime rather than baked in.
 | T_alsa | ALSA capture       | `period_size × nperiods` on the pi ALSA backend (`-p × -n`) | N_pi · P | 128 | 2.67 |
 | T_pj   | Pi jackd cycle     | One JACK period on the pi | P | 64 | 1.33 |
 | T_g    | netadapter ring    | Slip-ring steady-state fill, `G/2` (see the note below) | G/2 | 512 | 10.67 |
-| T_l    | netadapter cycles  | Network latency in cycles (`-l N` → N · P). **Deployed default = 4 cycles, max 30** (verified on-device via `Network latency : N cycles` log). | L · P | 256 | 5.33 |
+| T_l    | netadapter cycles  | Network latency in cycles (`-l N` → N · P). **Automatic by default: `G/2/P - 1`, so 7 at P=64 and 3 at P=128. Max 30** (verified on-device via `Network latency : N cycles` log). | L · P | 448 | 9.33 |
 | T_wire | UDP transit        | LAN one-way, direct cable. Dominated by NIC + switch fabric; ~0.35 ms on a direct cable, ~0.5–1 ms through one consumer switch (the model assumes direct cable). | 354 µs · f_s | 17 | ~0.35 |
 | T_nm   | Mac netmanager     | One netjack cycle on the master side (≈ P_mac) | P | 64 | 1.33 |
 | T_mj   | Mac jackd cycle    | One JACK period on the Mac (equal to P_pi) | P | 64 | 1.33 |
@@ -88,11 +88,11 @@ stages. So a single expression covers both:
 
 ```
 one-way = 1 + (N_pi + L + 3)·P + G/2 + T_wire
-        = 1 + 9·P + 512 + T_wire        (with N_pi = 2, L = 4, G = 1024)
+        = 1 + 12·P + 512 + T_wire       (with N_pi = 2, L = 7, G = 1024)
 ```
 
 At the deployed reference config (P = 64, f_s = 48 kHz) that is
-`1 + 576 + 512 + 17 = 1106 frames`. That number is the *reference value*, not
+`1 + 768 + 512 + 17 = 1298 frames`. That number is the *reference value*, not
 a constant — at P = 128 the same expression gives 1682 frames, and at
 P = 128 / 96 kHz it gives 1699.
 
@@ -136,7 +136,7 @@ The DAW sums Latency(in) + Latency(out) + SafetyOffset×2 + its own buffers.
 
 Σ is what a guitarist monitoring through the Mac hears: a signal that enters
 the pi's ADC, traverses the whole chain to the Mac, and comes back out the
-pi's DAC. At the deployed reference config that is **2212 frames / 46.1 ms @
+pi's DAC. At the deployed reference config that is **2596 frames / 54.1 ms @
 48 kHz** before the separately reported SafetyOffset.
 There is no de-duplication to apply — the forward leg carries T_adc and the
 return leg carries T_dac, one codec pass each, and every other stage is
@@ -144,8 +144,8 @@ genuinely traversed twice.
 
 | Measurement scenario | What to expect |
 |----------------------|----------------|
-| **Monitoring** (pi ADC → Mac → pi DAC)  | Σ = 2 × one-way = **2212 frames / 46.1 ms** at reference |
-| **One-way recording** (pi ADC → Mac DAW, no return) | one-way = **1106 frames / 23.0 ms** at reference |
+| **Monitoring** (pi ADC → Mac → pi DAC)  | Σ = 2 × one-way = **2596 frames / 54.1 ms** at reference |
+| **One-way recording** (pi ADC → Mac DAW, no return) | one-way = **1298 frames / 27.0 ms** at reference |
 | **One-way playback** (Mac DAW → pi DAC) | one-way, same figure (the legs are symmetric) |
 | **Pure-digital round-trip** (Mac plays → returns via JackBridge loopback, no codec) | Σ − T_adc − T_dac ≈ **2210 frames** |
 | **Hardware loopback round-trip** (pi DAC cabled into pi ADC) | ≈ 2 × Σ — the monitoring trip, twice |
@@ -374,12 +374,12 @@ Pi CPU helps the netadapter cycle hit its budget under mod-host load.
 
 All Σ figures are **monitoring trip** (pi ADC → Mac → pi DAC) = 2 × one-way.
 
-**Current runtime behavior (deployed 2026-08-30, P=64, f_s=48000):**
-- L=4 (`JACKBRIDGE_NET_LATENCY=4`), G=1024 (`JACKBRIDGE_NET_RING=1024`), J=128 (`JitterFrames` in `~/Library/Application Support/JackBridge/config.plist`, lowered from 320 on 2026-08-30)
-- One-way latency advertised by HAL = `jb_one_way_latency_frames()` = 1106 frames = 23.0 ms
+**Current runtime behavior (P=64, f_s=48000):**
+- L=7 (automatic at P=64), G=1024 (`JACKBRIDGE_NET_RING=1024`), J=128 (`JitterFrames` in `~/Library/Application Support/JackBridge/config.plist`, lowered from 320 on 2026-08-30)
+- One-way latency advertised by HAL = `jb_one_way_latency_frames()` = 1298 frames = 27.0 ms
 - SafetyOffset = J = 128 frames = 2.67 ms
-- DAW total one-way = 1106 + 128 = **1234 frames = 25.7 ms**
-- Monitoring trip (Σ) = 2 × 1234 = **2468 frames = 51.4 ms**
+- DAW total one-way = 1298 + 128 = **1426 frames = 29.7 ms**
+- Monitoring trip (Σ) = 2 × 1426 = **2852 frames = 59.4 ms**
 - Pi sample rate and period are discovered at startup; Mac JACK receives the same values.
 - The advertised latency follows the discovered timing automatically.
 
@@ -393,14 +393,14 @@ just logs   # daemon: "latency model: period=… f_s=… -> one-way=… monitori
             # driver: "health … leadJitter=… daemonXruns=…"
 ```
 
-Reference values from the model (L=4, G=1024, J=128 — the live default),
+Reference values from the model (automatic L, G=1024, J=128 — the live default),
 for orientation:
 
-| P | f_s | one-way (excl J) | + J=128 | monitoring trip |
-|---|-----|-----------------|---------|-----------------|
-| 64 | 48000 | 1106 | 1234 | **2468 (51.4 ms)** |
-| 128 | 48000 | 1682 | 1810 | 3620 (75.4 ms) |
-| 64 | 44100 | 1105 | 1233 | 2466 (55.9 ms) |
+| P (L) | f_s | one-way (excl J) | + J=128 | monitoring trip |
+|-------|-----|-----------------|---------|-----------------|
+| 64 (7) | 48000 | 1298 | 1426 | **2852 (59.4 ms)** |
+| 128 (3) | 48000 | 1554 | 1682 | 3364 (70.1 ms) |
+| 64 (7) | 44100 | 1297 | 1425 | 2850 (64.6 ms) |
 
 **Diagnose where latency lives in YOUR setup:**
 - Send a known transient (handclap, click track) from DAW to pi headphones, record back.

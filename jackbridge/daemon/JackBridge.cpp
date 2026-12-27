@@ -169,7 +169,7 @@ static constexpr int64_t kSnapThresholdFrames = 512;
 // published to shm so the HAL's latency model uses the live values. The Mac
 // owns both: jackbridge-ctl pushes them into /etc/default/jackbridge before
 // each pi service start. Bounds mirror the clamps in jackbridge-pi-up.
-static long g_net_latency_cycles = JB_NET_LATENCY_CYCLES;
+static long g_net_latency_cycles = 0; // 0: automatic, set once the period is known
 static long g_net_ring_frames    = JB_NETADAPTER_RING_FRAMES;
 
 // Automatic re-anchor. The snap corrects drift up to kSnapThresholdFrames and
@@ -254,6 +254,9 @@ public:
         // Protocol-10. The live netadapter pair the HAL's latency model needs,
         // and a zeroed health window so a reused region cannot show a stale
         // deficit from the daemon we replaced.
+        if (g_net_latency_cycles == 0) {
+            g_net_latency_cycles = (long)jb_auto_net_latency_cycles(JackPeriodFrames, g_net_ring_frames);
+        }
         shmNetLatencyCycles->store((uint64_t)g_net_latency_cycles, std::memory_order_relaxed);
         shmNetRingFrames->store((uint64_t)g_net_ring_frames, std::memory_order_release);
         shmHealthDeltaMax->store(0, std::memory_order_relaxed);
@@ -1338,7 +1341,7 @@ main(int argc, char** argv)
     // The pi's netadapter pair. We do not run netadapter — jackbridge-ctl
     // pushes these to the pi — but the HAL's latency model needs them, and
     // config.plist is the one place they are written down.
-    g_net_latency_cycles = config_plist_long("NetLatency", JB_NET_LATENCY_CYCLES, 1, 30);
+    g_net_latency_cycles = config_plist_long("NetLatency", 0, 1, 30);
     g_net_ring_frames    = config_plist_long("NetRing", JB_NETADAPTER_RING_FRAMES, 64, 65536);
     g_workgroup_mode = config_workgroup_mode();
 

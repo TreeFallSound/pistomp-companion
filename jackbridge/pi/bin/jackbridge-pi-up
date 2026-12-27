@@ -105,26 +105,25 @@ done < <(JACK_PROMISCUOUS_SERVER=jack JACK_NO_START_SERVER=1 jack_lsp -l 2>/dev/
 # cable RTT is 7.5 ms.
 #
 # The value comes from the Mac: NetLatency in config.plist, written into
-# /etc/default/jackbridge by jackbridge-ctl before each service start. The
-# default below is the same number config.plist ships, so a pi with no
-# environment file runs the pair the Mac would have asked for. Do not hand-edit
-# that file — the next start overwrites it.
+# /etc/default/jackbridge by jackbridge-ctl before each service start. Do not
+# hand-edit that file — the next start overwrites it. Empty means automatic,
+# worked out below from the ring and the live period.
 # Report every rewrite of a requested value. The Mac is the source of truth
 # for this pair, so a value the pi quietly replaces is a value the operator
 # set on one machine and cannot observe on either. That is worse than a value
 # the pi refuses.
-NET_LATENCY_REQ="${JACKBRIDGE_NET_LATENCY:-}"
-NET_LATENCY="${NET_LATENCY_REQ:-4}"
+NET_LATENCY="${JACKBRIDGE_NET_LATENCY:-}"
 case "$NET_LATENCY" in
-    ''|*[!0-9]*|0)
-        log "WARNING NetLatency '$NET_LATENCY' is not a positive integer; using 4"
-        NET_LATENCY=4 ;;
+    '') ;;
+    *[!0-9]*|0)
+        log "WARNING NetLatency '$NET_LATENCY' is not a positive integer; using automatic"
+        NET_LATENCY="" ;;
+    *)
+        if [ "$NET_LATENCY" -gt 30 ]; then
+            log "WARNING NetLatency $NET_LATENCY exceeds the maximum; clamped to 30"
+            NET_LATENCY=30
+        fi ;;
 esac
-if [ "$NET_LATENCY" -gt 30 ]; then
-    log "WARNING NetLatency $NET_LATENCY exceeds the maximum; clamped to 30"
-    NET_LATENCY=30
-fi
-[ -n "$NET_LATENCY_REQ" ] || log "NetLatency unset in /etc/default/jackbridge; using default 4"
 
 # -g sizes the slip ring. It is NOT independent of -l: the resampler drives
 # ring occupancy toward the midpoint (g/2), and -l demands NET_LATENCY * period
@@ -138,9 +137,7 @@ fi
 # Raise them together. The Mac's advertised-latency model no longer has to be
 # kept in step by hand: the daemon publishes the same NetLatency/NetRing pair
 # from config.plist into shm, and the HAL computes the DAW's latency figure
-# from the published pair. JB_NET_LATENCY_CYCLES / JB_NETADAPTER_RING_FRAMES in
-# pistomp-companion shared/JackBridge.h are fallbacks for a region no daemon
-# has attached to yet, and should equal the config.plist defaults.
+# from the published pair.
 NET_RING_REQ="${JACKBRIDGE_NET_RING:-}"
 NET_RING="${NET_RING_REQ:-1024}"
 case "$NET_RING" in
@@ -151,6 +148,13 @@ esac
 [ -n "$NET_RING_REQ" ] || log "NetRing unset in /etc/default/jackbridge; using default 1024"
 
 PERIOD=$(jack_bufsize 2>/dev/null | tr -cd '0-9') || PERIOD=""
+# Same formula as jb_auto_net_latency_cycles() in shared/JackBridge.h.
+if [ -z "$NET_LATENCY" ]; then
+    NET_LATENCY=$(( NET_RING / 2 / ${PERIOD:-64} - 1 ))
+    [ "$NET_LATENCY" -ge 1 ] || NET_LATENCY=1
+    [ "$NET_LATENCY" -le 30 ] || NET_LATENCY=30
+    log "NetLatency automatic: $NET_LATENCY"
+fi
 if [ -n "$PERIOD" ] && [ "$PERIOD" -gt 0 ] 2>/dev/null; then
     need=$(( NET_LATENCY * PERIOD ))
     if [ "$(( NET_RING / 2 ))" -le "$need" ]; then

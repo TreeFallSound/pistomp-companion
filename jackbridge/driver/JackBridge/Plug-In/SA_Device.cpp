@@ -1945,7 +1945,7 @@ static constexpr UInt64 kConfigChangeTiming = 1;
 // sample rate the daemon discovered from the Pi — see jb_one_way_latency_frames
 // in shared/JackBridge.h and docs/LATENCY-MODEL.md. It is not a constant: five
 // of the eight terms scale with the period, so hardcoding it would only be
-// right at the reference config (P=64, f_s=48000 → 722 frames).
+// right at the reference config (P=64, f_s=48000 → 1298 frames).
 //
 // Reported for both input and output scope per CoreAudio semantics; the DAW
 // sums them for its round-trip figure. JitterFrames is surfaced separately via

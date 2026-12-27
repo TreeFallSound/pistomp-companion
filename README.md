@@ -140,8 +140,10 @@ the Companion writes them to the pi for you:
     Net latency (-l)    cycles of cushion
     Net ring (-g)       slip-ring frames
 
-Raise them **together** — half the ring must stay above latency × period, or
-the pi glitches instead of the Mac; Settings refuses a pair that cannot hold.
+Set Net latency to **Automatic**: it uses the most cushion the ring can hold.
+If you still hear clicks, raise Net ring one step, and Automatic follows. If you
+pick a number instead, half the ring must stay above latency × period, or the
+pi glitches instead of the Mac; Settings refuses a pair that cannot hold.
 Click Apply, and give the link a few seconds. Every cycle of cushion costs
 monitoring latency, so use the smallest pair that stays clean.
 
